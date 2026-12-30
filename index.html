@@ -1,0 +1,3210 @@
+<!doctype html>
+<html lang="zh-Hant-HK">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>街坊投訴王</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    background: #87b5d6; color: #fff; user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; touch-action: none; }
+
+  .plate {
+    background: rgba(18, 24, 30, 0.72); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 12px; backdrop-filter: blur(4px);
+  }
+
+  /* Quest HUD, top-left */
+  #quest {
+    position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 10px;
+    max-width: min(58vw, 330px); padding: 10px 14px 11px; z-index: 5; pointer-events: none;
+  }
+  #quest .q-title { font-size: 12px; letter-spacing: 0.14em; color: #ffb340; font-weight: 700; }
+  #quest .q-text { font-size: 15px; line-height: 1.45; margin-top: 2px; font-weight: 600; }
+  #quest .q-step { font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 3px; }
+
+  /* Status HUD under quest: HP / money / stars / ammo */
+  #status {
+    position: fixed; left: 10px; z-index: 5; pointer-events: none;
+    top: calc(118px + env(safe-area-inset-top, 0px));
+    padding: 8px 12px 9px; min-width: 168px;
+  }
+  #hp-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
+  #hp-bar { flex: 1; height: 10px; border-radius: 5px; background: rgba(255,255,255,0.22); overflow: hidden; }
+  #hp-fill { height: 100%; width: 100%; background: #7fd08c; border-radius: 5px; transition: width .18s; }
+  #status .row2 { display: flex; gap: 12px; margin-top: 5px; font-size: 13px; font-weight: 700; align-items: center; }
+  #stars { color: #ffd23f; letter-spacing: 2px; font-size: 14px; }
+  #stars .off { color: rgba(255,255,255,0.3); }
+  #money { color: #a7e8b0; }
+  #ammo { color: #ffd9a0; }
+
+  /* Minimap, top-right */
+  #map-wrap {
+    position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px;
+    z-index: 5; padding: 6px; pointer-events: none;
+  }
+  #minimap { display: block; width: 118px; height: 74px; border-radius: 7px; }
+
+  /* Sound + view toggles under minimap */
+  .top-btn {
+    position: fixed; right: 10px; z-index: 6; min-height: 40px; padding: 8px 14px;
+    font-size: 14px; font-weight: 700; color: #fff; cursor: pointer; font-family: inherit;
+  }
+  #sound-btn { top: calc(104px + env(safe-area-inset-top, 0px)); }
+  #view-btn { top: calc(152px + env(safe-area-inset-top, 0px)); }
+  #landscape-btn { top: calc(200px + env(safe-area-inset-top, 0px)); }
+
+  /* 橫屏模式 (原版 v20.2 做法): 成個 body 轉 90° 企喺畫面中間, 闊 = 100vh、
+     高 = 100vw, 畫布 + HUD + 對話框 + 掣一齊轉. screen.orientation.lock
+     喺 iframe 入面鎖唔到, 所以 CSS 旋轉係後備, 唔靠佢. */
+  html.wc-landscape body {
+    position: fixed !important; top: 50% !important; left: 50% !important;
+    width: 100vh !important; height: 100vw !important;
+    transform: translate(-50%,-50%) rotate(90deg) !important;
+    transform-origin: center center !important; overflow: hidden !important;
+  }
+  .top-btn:active { background: rgba(50, 62, 74, 0.85); }
+
+  /* Controls hint, bottom-center (desktop) */
+  #hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    padding: 6px 14px; font-size: 12.5px; color: rgba(255,255,255,0.92);
+    z-index: 4; pointer-events: none; white-space: nowrap;
+  }
+  @media (max-width: 700px) {
+    #hint { display: none; }
+    #quest { max-width: calc(100vw - 158px); padding: 8px 11px 9px; }
+    #quest .q-text { font-size: 13.5px; }
+    #status { top: calc(112px + env(safe-area-inset-top, 0px)); min-width: 148px; }
+    #start-card { padding: 20px 20px 18px; }
+    #start-card h1 { font-size: 29px; }
+  }
+
+  /* Joystick, bottom-left */
+  #joy-base {
+    position: fixed; left: 18px; z-index: 6; width: 118px; height: 118px; border-radius: 50%;
+    bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: rgba(18,24,30,0.45); border: 1.5px solid rgba(255,255,255,0.35);
+    touch-action: none;
+  }
+  #joy-knob {
+    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+    background: rgba(255,255,255,0.85); transform: translate(-50%,-50%);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.35); pointer-events: none;
+  }
+  @media (min-width: 701px) and (pointer: fine) { #joy-base { opacity: 0.55; } }
+
+  /* Action buttons, bottom-right */
+  #actions {
+    position: fixed; right: 14px; z-index: 6; display: flex; flex-direction: column;
+    align-items: flex-end; gap: 9px;
+    bottom: calc(20px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .act-row { display: flex; gap: 9px; align-items: center; }
+  .act-btn {
+    font-family: inherit; font-weight: 800; color: #1c242c; cursor: pointer;
+    border: none; border-radius: 999px; box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+    min-height: 48px; padding: 10px 18px; font-size: 15px;
+  }
+  .act-btn:active { transform: scale(0.96); }
+  #context-btn {
+    display: none; min-height: 58px; padding: 12px 26px; font-size: 19px; background: #ffb340;
+  }
+  #context-btn.show { display: block; box-shadow: 0 0 0 3px rgba(255,179,64,0.45), 0 3px 10px rgba(0,0,0,0.35); }
+  #punch-btn { background: #ff8a7a; }
+  #kick-btn { background: #ffb59d; }
+  #jump-btn {
+    width: 64px; height: 64px; border-radius: 50%; padding: 0;
+    font-size: 18px; background: #bfe3ff; min-height: 64px;
+  }
+  #aim-btn { background: #c9b8f2; display: none; }
+  #aim-btn.show { display: block; }
+  #aim-btn.on { background: #8f7fe8; color: #fff; }
+  #fire-btn { background: #e85d75; color: #fff; display: none; }
+  #fire-btn.show { display: block; }
+  #run-btn { background: rgba(255,255,255,0.88); min-height: 44px; }
+  #run-btn.on { background: #7fd08c; }
+
+  /* Crosshair */
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    z-index: 7; pointer-events: none; display: none;
+    width: 34px; height: 34px;
+  }
+  #crosshair.show { display: block; }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,0.95);
+    box-shadow: 0 0 3px rgba(0,0,0,0.8);
+  }
+  #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%);
+    background: linear-gradient(to bottom, #fff 0 32%, transparent 32% 68%, #fff 68% 100%); }
+  #crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%);
+    background: linear-gradient(to right, #fff 0 32%, transparent 32% 68%, #fff 68% 100%); }
+  #crosshair .dot {
+    position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%;
+    background: #ff4757; transform: translate(-50%,-50%); box-shadow: 0 0 3px rgba(0,0,0,0.8);
+  }
+
+  /* Subtitle toast */
+  #subtitle {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 8;
+    bottom: calc(150px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    max-width: min(620px, calc(100vw - 32px)); padding: 9px 18px; display: none;
+    font-size: 16.5px; font-weight: 700; line-height: 1.5; text-align: center; pointer-events: none;
+  }
+  #subtitle.show { display: block; }
+
+  /* Hurt flash */
+  #hurt-flash {
+    position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(200,20,20,0.55) 100%);
+    transition: opacity .12s;
+  }
+
+  /* Dialogue box */
+  #dialogue {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 9;
+    bottom: calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    width: min(640px, calc(100vw - 24px)); padding: 14px 18px 12px; display: none;
+    cursor: pointer;
+  }
+  #dialogue.show { display: block; }
+  #dlg-name { font-size: 14px; font-weight: 800; color: #ffb340; letter-spacing: 0.06em; }
+  #dlg-text { font-size: 19px; line-height: 1.55; margin: 4px 0 10px; min-height: 30px; }
+  #dlg-next {
+    font-family: inherit; font-size: 15px; font-weight: 800; color: #1c242c;
+    background: #ffb340; border: none; border-radius: 999px; min-height: 44px;
+    padding: 9px 24px; cursor: pointer; float: right;
+  }
+
+  /* Start card */
+  #start-card {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 10;
+    width: min(430px, calc(100vw - 36px)); padding: 26px 26px 22px; text-align: center;
+    max-height: calc(100vh - 40px); overflow-y: auto;
+  }
+  #start-card h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 0.08em; }
+  #start-card .ver { font-size: 12px; color: rgba(255,255,255,0.7); letter-spacing: 0.2em; }
+  #start-card p { font-size: 15px; line-height: 1.65; color: rgba(255,255,255,0.92); margin: 14px 0 12px; }
+  #start-card .controls { font-size: 13px; line-height: 1.8; color: rgba(255,255,255,0.8); margin: 0 0 16px; }
+  #start-btn {
+    font-family: inherit; font-size: 19px; font-weight: 800; color: #1c242c;
+    background: #ffb340; border: none; border-radius: 999px; min-height: 54px;
+    padding: 12px 44px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  }
+  #start-btn:disabled { background: #8a8f94; color: #e8e8e8; cursor: wait; }
+
+  /* Banners */
+  .banner {
+    position: fixed; left: 50%; top: 34%; transform: translate(-50%,-50%); z-index: 9;
+    width: min(430px, calc(100vw - 36px)); padding: 24px 26px 20px; text-align: center; display: none;
+  }
+  .banner.show { display: block; }
+  .banner .big { font-size: 30px; font-weight: 900; color: #ffb340; letter-spacing: 0.06em; }
+  .banner p { font-size: 15px; line-height: 1.6; margin: 10px 0 16px; color: rgba(255,255,255,0.94); }
+  .banner .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .banner button {
+    font-family: inherit; font-size: 16px; font-weight: 800; color: #1c242c;
+    background: #7fd08c; border: none; border-radius: 999px; min-height: 48px;
+    padding: 10px 28px; cursor: pointer;
+  }
+  .banner button.alt { background: rgba(255,255,255,0.88); }
+
+  #err-overlay {
+    position: fixed; left: 10px; right: 10px; top: 40%; z-index: 99; display: none;
+    background: rgba(120,20,20,0.92); color: #fff; padding: 14px 16px; border-radius: 10px;
+    font-size: 14px; line-height: 1.5; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="quest" class="plate">
+  <div class="q-title">任務</div>
+  <div class="q-text" id="quest-text">去同陳太傾偈，睇下佢有咩需要幫手</div>
+  <div class="q-step" id="quest-step">第 1 單投訴</div>
+</div>
+
+<div id="status" class="plate">
+  <div id="hp-row"><span>血量</span><div id="hp-bar"><div id="hp-fill"></div></div><span id="hp-num">100</span></div>
+  <div class="row2"><span id="money">$0</span><span id="stars"></span><span id="ammo"></span></div>
+</div>
+
+<div id="map-wrap" class="plate"><canvas id="minimap" width="236" height="148"></canvas></div>
+<button id="sound-btn" class="plate top-btn" type="button">聲音：開</button>
+<button id="view-btn" class="plate top-btn" type="button">視角：第三身</button>
+<button id="landscape-btn" class="plate top-btn" type="button">🔄 橫屏</button>
+
+<div id="hint" class="plate">WASD 行路／揸車 · Shift 跑 · E 傾偈／上落車／搜身 · J 出拳 · K 腳踢 · Space 跳 · 右鍵瞄準 · F 開槍 · V 第一身</div>
+
+<div id="joy-base"><div id="joy-knob"></div></div>
+
+<div id="actions">
+  <button id="context-btn" class="act-btn" type="button">傾偈</button>
+  <div class="act-row">
+    <button id="aim-btn" class="act-btn" type="button">瞄準</button>
+    <button id="fire-btn" class="act-btn" type="button">開槍</button>
+  </div>
+  <div class="act-row">
+    <button id="punch-btn" class="act-btn" type="button">出拳</button>
+    <button id="kick-btn" class="act-btn" type="button">腳踢</button>
+    <button id="run-btn" class="act-btn" type="button">跑：關</button>
+  </div>
+  <div class="act-row">
+    <button id="jump-btn" class="act-btn" type="button">跳</button>
+  </div>
+</div>
+
+<div id="crosshair"><div class="dot"></div></div>
+<div id="subtitle" class="plate"></div>
+<div id="hurt-flash"></div>
+
+<div id="dialogue" class="plate">
+  <div id="dlg-name">陳太</div>
+  <div id="dlg-text"></div>
+  <button id="dlg-next" type="button">下一句</button>
+  <div style="clear:both"></div>
+</div>
+
+<div id="done-banner" class="banner plate">
+  <div class="big">三單投訴搞掂晒！</div>
+  <p id="done-text">堅爺出馬，街坊安樂。條街仲可以自由行、揸車、搵人傾偈。</p>
+  <div class="btns">
+    <button id="free-btn" type="button">繼續自由行街</button>
+    <button id="again-btn" class="alt" type="button">再玩一次</button>
+  </div>
+</div>
+
+<div id="busted-banner" class="banner plate">
+  <div class="big">暈低咗！</div>
+  <p id="busted-text">堅爺俾人打到暈低，醒返已經喺街口。通緝取消，唔見咗啲錢。</p>
+  <div class="btns"><button id="respawn-btn" type="button">起身再嚟</button></div>
+</div>
+
+<div id="start-card" class="plate">
+  <div class="ver">全元素版</div>
+  <h1>街坊投訴王</h1>
+  <p>你係堅爺，呢條街嘅投訴王。街坊有咩唔妥就搵你——傾得掂就傾，傾唔掂……你明嘅。小心差人，唔好亂打人。</p>
+  <p class="controls">WASD／搖桿行路 · E 傾偈、上落車、搜身 · J 出拳 · K 腳踢 · Space／跳掣跳躍<br>右鍵／瞄準掣舉槍 · F 開槍 · V 切換第一身 · 拖動畫面轉視角</p>
+  <button id="start-btn" type="button" disabled>載入模型中…</button>
+</div>
+
+<div id="err-overlay"></div>
+
+<script src="assets/three.min.js"></script>
+<script src="assets/meshopt_decoder.js"></script>
+<script>
+(function () {
+  "use strict";
+  var errBox = document.getElementById("err-overlay");
+  function showErr(msg) {
+    errBox.style.display = "block";
+    errBox.textContent = "出咗啲問題：" + msg;
+  }
+  window.addEventListener("error", function (e) { showErr(e.message || "未知錯誤"); });
+  window.addEventListener("unhandledrejection", function (e) {
+    showErr((e.reason && e.reason.message) || "未知錯誤");
+  });
+
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function dist2d(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
+  function angleLerp(a, b, t) {
+    var d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return a + d * t;
+  }
+  function angleDiff(a, b) {
+    var d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  /* ---------- Renderer / scene / camera ---------- */
+  var container = document.getElementById("scene");
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  /* adaptive quality: software rasterisers (SwiftShader/llvmpipe) get a lighter path */
+  var lowPerf = false;
+  try {
+    var glCtx = renderer.getContext();
+    var dbg = glCtx.getExtension("WEBGL_debug_renderer_info");
+    var gpuName = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
+    lowPerf = /swiftshader|llvmpipe|software/i.test(gpuName);
+  } catch (e) { lowPerf = false; }
+  if (lowPerf) {
+    renderer.dispose();
+    renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
+  }
+  renderer.setPixelRatio(lowPerf ? 0.85 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = !lowPerf;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05; /* dusk grade: richer, less washed-out */
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xe8a06a); /* warm amber horizon, like 5:12 PM */
+  scene.fog = new THREE.Fog(0xe6b184, 60, 140);
+
+  /* Image-based environment light (from the original game's street HDRI,
+     tone-mapped to an equirect jpg): this is what lifts people and facades
+     out of silhouette — plain directional light alone left Mixamo models black.
+     A procedural sky is applied FIRST (synchronous, always available) so the
+     scene is never unlit if the jpg is missing or slow; the jpg upgrades it
+     when it arrives. */
+  (function loadEnvironment() {
+    var pmrem = new THREE.PMREMGenerator(renderer);
+    var prevEnv = null;
+    try {
+      var ec = document.createElement("canvas"); ec.width = 64; ec.height = 32;
+      var eg = ec.getContext("2d");
+      var grad = eg.createLinearGradient(0, 0, 0, 32);
+      grad.addColorStop(0, "#7a6a9e");   /* dusk violet sky */
+      grad.addColorStop(0.45, "#e8a06a"); /* warm amber horizon */
+      grad.addColorStop(0.52, "#ffd98a");
+      grad.addColorStop(0.58, "#8a6a52");
+      grad.addColorStop(1, "#5c4a3e");
+      eg.fillStyle = grad; eg.fillRect(0, 0, 64, 32);
+      var envTex = new THREE.CanvasTexture(ec);
+      envTex.mapping = THREE.EquirectangularReflectionMapping;
+      envTex.colorSpace = THREE.SRGBColorSpace;
+      prevEnv = pmrem.fromEquirectangular(envTex).texture;
+      scene.environment = prevEnv;
+      if ("environmentIntensity" in scene) scene.environmentIntensity = 0.9;
+    } catch (e) { /* lights below still carry the scene */ }
+    new THREE.TextureLoader().load("assets/environments/street-env.jpg", function (tex) {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      var envRT = pmrem.fromEquirectangular(tex);
+      if (prevEnv) prevEnv.dispose();
+      prevEnv = envRT.texture;
+      scene.environment = prevEnv;
+      if ("environmentIntensity" in scene) scene.environmentIntensity = 0.9;
+      tex.dispose();
+    }, undefined, function () { /* procedural sky stays */ });
+  })();
+
+  var camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.05, 300);
+  scene.add(camera);
+
+  var hemi = new THREE.HemisphereLight(0xffc890, 0x6b4a3a, 1.25);
+  scene.add(hemi);
+  scene.add(new THREE.AmbientLight(0xfff4e0, 0.5));
+  var sun = new THREE.DirectionalLight(0xffb45e, 2.7); /* low golden-hour sun */
+  sun.position.set(26, 16, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.camera.left = -32; sun.shadow.camera.right = 32;
+  sun.shadow.camera.top = 32; sun.shadow.camera.bottom = -32;
+  sun.shadow.camera.far = 90;
+  sun.shadow.bias = -0.0004;
+  scene.add(sun);
+  var fill = new THREE.DirectionalLight(0xffc890, 0.6); /* warm bounce, was cool blue */
+  fill.position.set(-14, 12, -16);
+  scene.add(fill);
+  /* hero light: follows the player so people facing the camera are never
+     a black silhouette, even standing in building shadow */
+  var heroLight = new THREE.PointLight(0xffe0b0, 22, 16, 1.7);
+  heroLight.position.set(0, 4, 0);
+  scene.add(heroLight);
+
+  /* ---------- Helpers ---------- */
+  function mat(color, rough) {
+    return new THREE.MeshStandardMaterial({ color: color, roughness: rough == null ? 0.85 : rough, metalness: 0 });
+  }
+  function box(w, h, d, color, x, y, z, rough) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, rough));
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+    return m;
+  }
+  function canvasTexture(w, h, draw) {
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    draw(c.getContext("2d"), w, h);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }
+  /* Photographic surface scans carried over from the original game (CC0 Poly Haven).
+     Materials render with their flat colour until each scan arrives. */
+  var texLoader = new THREE.TextureLoader();
+  function surfaceTexture(file, repeatX, repeatY, srgb) {
+    var t = texLoader.load("assets/textures/city/" + file);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeatX, repeatY);
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  /* ---------- Street ---------- */
+  var colliders = [];    // {x,z,r} circles
+  var boxColliders = []; // {minX,maxX,minZ,maxZ}
+  var WALK_Y = 0.14;
+
+  var base = new THREE.Mesh(new THREE.PlaneGeometry(400, 400),
+    new THREE.MeshStandardMaterial({
+      color: 0x9aa48e,
+      map: surfaceTexture("concrete_wall_006_color_512.webp", 90, 90, true),
+      roughness: 1
+    }));
+  base.rotation.x = -Math.PI / 2; base.position.y = -0.05; base.receiveShadow = true;
+  scene.add(base);
+
+  var road = new THREE.Mesh(new THREE.PlaneGeometry(56, 8),
+    new THREE.MeshStandardMaterial({
+      color: 0xb8bcc0,
+      map: surfaceTexture("asphalt_02_color_512.webp", 19, 2.7, true),
+      normalMap: surfaceTexture("asphalt_02_normal_512.webp", 19, 2.7, false),
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.96
+    }));
+  road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
+  scene.add(road);
+
+  /* lane edge lines, drain grates and manholes */
+  [3.72, -3.72].forEach(function (lz) {
+    var line = new THREE.Mesh(new THREE.PlaneGeometry(56, 0.14), mat(0xf2f2ee, 0.75));
+    line.rotation.x = -Math.PI / 2; line.position.set(0, 0.011, lz);
+    line.receiveShadow = true; scene.add(line);
+  });
+  for (var mx = -24; mx <= 24; mx += 8) {
+    var hole = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), mat(0x2e3236, 0.9));
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.set(mx + 2, 0.013, (mx % 16 === 0) ? 1.7 : -1.7);
+    hole.receiveShadow = true; scene.add(hole);
+    var rim = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 20), mat(0x565c61, 0.85));
+    rim.rotation.x = -Math.PI / 2;
+    rim.position.set(hole.position.x, 0.012, hole.position.z);
+    rim.receiveShadow = true; scene.add(rim);
+  }
+  for (var gx = -21; gx <= 21; gx += 7) {
+    [3.45, -3.45].forEach(function (gz) {
+      var grate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.02, 0.42), mat(0x3a3f44, 0.8));
+      grate.position.set(gx, 0.012, gz);
+      grate.receiveShadow = true; scene.add(grate);
+    });
+  }
+
+  for (var dx = -26; dx <= 26; dx += 3) {
+    var dash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.18), mat(0xf5d76e, 0.7));
+    dash.rotation.x = -Math.PI / 2; dash.position.set(dx, 0.012, 0);
+    dash.receiveShadow = true; scene.add(dash);
+  }
+  for (var zi = 0; zi < 6; zi++) {
+    var stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 7.2), mat(0xe8e8e8, 0.8));
+    stripe.rotation.x = -Math.PI / 2; stripe.position.set(-3.4 + zi * 0.95, 0.014, 0);
+    stripe.receiveShadow = true; scene.add(stripe);
+  }
+
+  [6.3, -6.3].forEach(function (zc) {
+    var walk = new THREE.Mesh(new THREE.BoxGeometry(56, 0.14, 4.6),
+      new THREE.MeshStandardMaterial({
+        color: 0xd6cfc4,
+        map: surfaceTexture("herringbone_brick_03_color_512.webp", 28, 2.3, true),
+        normalMap: surfaceTexture("herringbone_brick_03_normal_512.webp", 28, 2.3, false),
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.95
+      }));
+    walk.position.set(0, 0.07, zc);
+    walk.receiveShadow = true; walk.castShadow = false;
+    scene.add(walk);
+    var kerb = new THREE.Mesh(new THREE.BoxGeometry(56, 0.15, 0.16),
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e2e2,
+        map: surfaceTexture("concrete_wall_006_color_512.webp", 28, 0.2, true),
+        normalMap: surfaceTexture("concrete_wall_006_normal_512.webp", 28, 0.2, false),
+        roughness: 0.92
+      }));
+    kerb.position.set(0, 0.075, zc > 0 ? 4.05 : -4.05);
+    kerb.receiveShadow = true; scene.add(kerb);
+    /* yellow tactile paving strip along the kerb */
+    var tactile = new THREE.Mesh(new THREE.BoxGeometry(56, 0.012, 0.34), mat(0xe8c33a, 0.9));
+    tactile.position.set(0, 0.146, zc > 0 ? 4.55 : -4.55);
+    tactile.receiveShadow = true; scene.add(tactile);
+  });
+  function groundY(z) { return Math.abs(z) > 4 ? WALK_Y : 0; }
+
+  /* ---------- Buildings ---------- */
+  /* Facade painted at 512x1024: weathered wall, floor bands, windows with
+     curtains / AC units / balcony rails, then a lit shopfront with interior
+     shelves under a big sign band — the original game's street richness. */
+  function buildingTexture(baseColor, signText, signBg, seed) {
+    var rnd = seed || 1;
+    function rand() { rnd = (rnd * 16807) % 2147483647; return rnd / 2147483647; }
+    return canvasTexture(512, 1024, function (g, w, h) {
+      var grad = g.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, baseColor);
+      grad.addColorStop(1, "#8d8578");
+      g.fillStyle = grad; g.fillRect(0, 0, w, h);
+      /* grime streaks + speckle */
+      for (var i = 0; i < 60; i++) {
+        g.fillStyle = "rgba(40,36,30," + (0.03 + rand() * 0.06) + ")";
+        g.fillRect(rand() * w, 0, 2 + rand() * 9, h * (0.4 + rand() * 0.6));
+      }
+      for (var j = 0; j < 1400; j++) {
+        g.fillStyle = rand() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.07)";
+        g.fillRect(rand() * w, rand() * h, 2, 2);
+      }
+      var shopTop = h - 300;
+      /* residential floors */
+      var floors = 5, cols = 4;
+      var floorH = shopTop / floors;
+      for (var row = 0; row < floors; row++) {
+        var fy = row * floorH;
+        g.fillStyle = "rgba(0,0,0,0.16)"; g.fillRect(0, fy + floorH - 5, w, 5);
+        g.fillStyle = "rgba(255,255,255,0.20)"; g.fillRect(0, fy, w, 3);
+        for (var col = 0; col < cols; col++) {
+          var wx = 34 + col * 118, wy = fy + 20, ww = 78, wh = floorH - 44;
+          var lit = rand() > 0.68;
+          g.fillStyle = "#e8e4da"; g.fillRect(wx - 5, wy - 5, ww + 10, wh + 10);
+          var glass = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
+          if (lit) { glass.addColorStop(0, "#ffe9b0"); glass.addColorStop(1, "#f5c86e"); }
+          else { glass.addColorStop(0, "#7fa8c8"); glass.addColorStop(0.55, "#33506b"); glass.addColorStop(1, "#22384e"); }
+          g.fillStyle = glass; g.fillRect(wx, wy, ww, wh);
+          /* curtain on some windows */
+          if (rand() > 0.55) {
+            g.fillStyle = lit ? "rgba(255,250,235,0.85)" : "rgba(230,235,240,0.75)";
+            g.fillRect(wx, wy, ww * (0.3 + rand() * 0.3), wh);
+          }
+          g.strokeStyle = "rgba(240,240,240,0.9)"; g.lineWidth = 4;
+          g.strokeRect(wx, wy, ww, wh);
+          g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.stroke();
+          g.beginPath(); g.moveTo(wx, wy + wh * 0.42); g.lineTo(wx + ww, wy + wh * 0.42); g.stroke();
+          /* window AC unit */
+          if (rand() > 0.45) {
+            var ax = wx + 6 + rand() * 30, ay = wy + wh - 26;
+            g.fillStyle = "#c9ced2"; g.fillRect(ax, ay, 44, 30);
+            g.strokeStyle = "rgba(90,98,105,0.8)"; g.lineWidth = 2;
+            for (var s2 = 0; s2 < 4; s2++) {
+              g.beginPath(); g.moveTo(ax + 4, ay + 6 + s2 * 6); g.lineTo(ax + 40, ay + 6 + s2 * 6); g.stroke();
+            }
+            g.fillStyle = "rgba(0,0,0,0.18)"; g.fillRect(ax, ay + 30, 44, 12);
+          }
+          /* balcony rail on some */
+          if (rand() > 0.62) {
+            g.strokeStyle = "rgba(52,58,64,0.85)"; g.lineWidth = 3;
+            var by = wy + wh + 8;
+            g.beginPath(); g.moveTo(wx - 8, by); g.lineTo(wx + ww + 8, by); g.stroke();
+            for (var b2 = 0; b2 <= 8; b2++) {
+              g.beginPath();
+              g.moveTo(wx - 8 + b2 * (ww + 16) / 8, by);
+              g.lineTo(wx - 8 + b2 * (ww + 16) / 8, by + 22);
+              g.stroke();
+            }
+          }
+        }
+      }
+      /* sign band */
+      g.fillStyle = signBg; g.fillRect(0, shopTop, w, 96);
+      g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 5;
+      g.strokeRect(8, shopTop + 8, w - 16, 80);
+      g.fillStyle = "#ffffff";
+      g.font = "bold 58px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.shadowColor = "rgba(0,0,0,0.45)"; g.shadowBlur = 6; g.shadowOffsetY = 3;
+      g.fillText(signText, w / 2, shopTop + 50);
+      g.shadowBlur = 0; g.shadowOffsetY = 0;
+      /* lit shopfront interior */
+      var sy = shopTop + 96, sh = h - sy;
+      var inner = g.createLinearGradient(0, sy, 0, h);
+      inner.addColorStop(0, "#f7e3b8"); inner.addColorStop(1, "#c99e62");
+      g.fillStyle = inner; g.fillRect(0, sy, w, sh);
+      /* shelves with goods */
+      for (var shelf = 0; shelf < 3; shelf++) {
+        var shelfY = sy + 52 + shelf * 52;
+        g.fillStyle = "rgba(90,60,35,0.9)"; g.fillRect(18, shelfY + 30, w - 150, 7);
+        for (var item = 0; item < 11; item++) {
+          var hues = ["#c23b3b", "#3b6ec2", "#2e7d5b", "#e8a33d", "#7a5fa0", "#e8e4da"];
+          g.fillStyle = hues[Math.floor(rand() * hues.length)];
+          g.fillRect(26 + item * 34, shelfY + 2 + rand() * 8, 24, 28);
+        }
+      }
+      /* hanging lamps */
+      for (var lampI = 0; lampI < 4; lampI++) {
+        var lx = 70 + lampI * 124;
+        g.strokeStyle = "rgba(60,45,30,0.9)"; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(lx, sy); g.lineTo(lx, sy + 26); g.stroke();
+        g.fillStyle = "#fff3cf";
+        g.beginPath(); g.arc(lx, sy + 36, 13, 0, Math.PI * 2); g.fill();
+      }
+      /* glass door + mullions + reflections */
+      g.fillStyle = "rgba(52,64,74,0.92)"; g.fillRect(w - 118, sy + 14, 92, sh - 14);
+      g.fillStyle = "rgba(170,215,245,0.5)"; g.fillRect(w - 108, sy + 26, 72, sh - 90);
+      g.fillStyle = "#ffd23f"; g.fillRect(w - 44, sy + sh * 0.52, 26, 7);
+      g.fillStyle = "rgba(255,255,255,0.16)";
+      g.beginPath();
+      g.moveTo(30, h); g.lineTo(190, sy); g.lineTo(290, sy); g.lineTo(130, h);
+      g.closePath(); g.fill();
+      g.strokeStyle = "rgba(40,48,56,0.9)"; g.lineWidth = 8;
+      g.strokeRect(4, sy + 4, w - 8, sh - 8);
+      for (var mull = 1; mull < 4; mull++) {
+        g.beginPath(); g.moveTo(mull * w / 4, sy); g.lineTo(mull * w / 4, h); g.stroke();
+      }
+    });
+  }
+
+  var shops = [
+    { sign: "榮記茶餐廳", neon: "茶餐廳", bg: "#a63d40", wall: "#e8cfc0", neonColor: "#39e07a", neonBg: "#10241a" },
+    { sign: "海景酒樓", neon: "海景酒樓", bg: "#c2511f", wall: "#e3c39a", neonColor: "#ffb340", neonBg: "#2a1608" },
+    { sign: "新鮮蔬菜", neon: "蔬菜", bg: "#2e7d5b", wall: "#cfe0d2", neonColor: "#7ee08a", neonBg: "#0f2a1a" },
+    { sign: "藥房", neon: "藥房", bg: "#3d6e9e", wall: "#c9d8e8", neonColor: "#5ec8ff", neonBg: "#0c2233" },
+    { sign: "麵包店", neon: "麵包", bg: "#b5651d", wall: "#eee0bc", neonColor: "#ffd23f", neonBg: "#2a2008" },
+    { sign: "文具店", neon: "文具", bg: "#7a5fa0", wall: "#ddd2ea", neonColor: "#d09aff", neonBg: "#221433" },
+    { sign: "洗衣店", neon: "洗衣", bg: "#2a9d8f", wall: "#cde8e2", neonColor: "#4fe3d0", neonBg: "#0a2a26" },
+    { sign: "士多", neon: "士多", bg: "#c98a1b", wall: "#e8dcc0", neonColor: "#ff7a59", neonBg: "#2a1208" },
+    { sign: "五金舖", neon: "五金", bg: "#546e7a", wall: "#b9c6cc", neonColor: "#cfe3ee", neonBg: "#16222a" },
+    { sign: "涼茶舖", neon: "涼茶", bg: "#6e4a2f", wall: "#e0d0b8", neonColor: "#ff5e7a", neonBg: "#2a0e16" }
+  ];
+
+  /* vertical neon blade sign, projecting toward the street like the original */
+  function neonSignTexture(text, color, bg) {
+    var chars = text.split("");
+    return canvasTexture(128, 128 * chars.length, function (g, w, h) {
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      g.strokeStyle = color; g.lineWidth = 6;
+      g.shadowColor = color; g.shadowBlur = 16;
+      g.strokeRect(10, 10, w - 20, h - 20);
+      g.fillStyle = color;
+      g.font = "bold 84px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      chars.forEach(function (ch, i) {
+        g.fillText(ch, w / 2, 64 + i * 128);
+        g.fillText(ch, w / 2, 64 + i * 128);
+      });
+    });
+  }
+
+  var buildingIndex = 0;
+  function addBuilding(x, z, w, hgt, shop, faceSouth) {
+    var idx = buildingIndex++;
+    var tex = buildingTexture(shop.wall, shop.sign, shop.bg, 1237 + idx * 7919);
+    var tiled = idx % 2 === 0;
+    var side = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(shop.wall).multiplyScalar(0.92),
+      map: surfaceTexture(tiled ? "long_white_tiles_color_512.webp" : "painted_plaster_wall_color_512.webp", 3, 6, true),
+      normalMap: surfaceTexture(tiled ? "long_white_tiles_normal_512.webp" : "painted_plaster_wall_normal_512.webp", 3, 6, false),
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughness: 0.94
+    });
+    var front = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+    /* ends use the facade too (corner-shop look): no plain slab is ever
+       visible when looking down the street */
+    var mats = faceSouth
+      ? [front, front, side, side, side, front]
+      : [front, front, side, side, front, side];
+    var b = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, 5), mats);
+    b.position.set(x, hgt / 2, z);
+    b.castShadow = true; b.receiveShadow = true;
+    scene.add(b);
+    box(1.1, 0.8, 1.1, 0x9aa4ab, x + w / 4, hgt + 0.4, z, 0.8);
+    box(0.8, 0.6, 0.8, 0xb8bfc4, x - w / 4, hgt + 0.3, z + 0.6, 0.8);
+
+    var dir = faceSouth ? -1 : 1;              /* toward the street */
+    var frontZ = z + dir * 2.5;
+    /* striped shop awning */
+    var awnTex = canvasTexture(256, 64, function (g2, w2, h2) {
+      for (var i = 0; i < 10; i++) {
+        g2.fillStyle = i % 2 ? "#f2ede2" : shop.bg;
+        g2.fillRect(i * 26, 0, 26, h2);
+      }
+    });
+    var awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.07, 1.25),
+      new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.85 }));
+    awning.position.set(x, hgt * 0.205, frontZ + dir * 0.58);
+    awning.rotation.x = dir * 0.28;
+    awning.castShadow = true; awning.receiveShadow = true;
+    scene.add(awning);
+    /* neon blade sign */
+    var neonTex = neonSignTexture(shop.neon, shop.neonColor, shop.neonBg);
+    var neonMat = new THREE.MeshStandardMaterial({
+      map: neonTex, emissive: 0xffffff, emissiveMap: neonTex,
+      emissiveIntensity: 0.95, roughness: 0.6
+    });
+    var neonEdge = mat(new THREE.Color(shop.neonBg).getHex(), 0.7);
+    var neonH = 0.62 * shop.neon.length;
+    var neon = new THREE.Mesh(new THREE.BoxGeometry(0.1, neonH, 0.72),
+      [neonMat, neonMat, neonEdge, neonEdge, neonEdge, neonEdge]);
+    neon.position.set(x - w / 2 + 0.55, 3.4 + neonH / 2, frontZ + dir * 0.62);
+    neon.castShadow = true;
+    scene.add(neon);
+    var bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6), mat(0x3f4a52, 0.6));
+    bracket.rotation.x = Math.PI / 2;
+    bracket.position.set(neon.position.x, 3.4 + neonH + 0.12, frontZ + dir * 0.3);
+    scene.add(bracket);
+    /* wall AC units + drainpipe for facade depth */
+    for (var a = 0; a < 3; a++) {
+      var ac = box(0.72, 0.55, 0.34, 0xc9ced2,
+        x - w / 3 + a * (w / 3) + (idx % 3) * 0.2, 4.6 + a * 1.9, frontZ + dir * 0.2, 0.7);
+      ac.castShadow = true;
+    }
+    var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, hgt - 0.4, 8), mat(0x7d868d, 0.65));
+    pipe.position.set(x + w / 2 - 0.28, hgt / 2, frontZ + dir * 0.1);
+    pipe.castShadow = true;
+    scene.add(pipe);
+  }
+  var northX = [-19.5, -13, -6.5, 0, 6.5, 13, 19.5];
+  northX.forEach(function (x, i) {
+    addBuilding(x, 11.1, 6.2, 11 + (i % 3) * 2.2, shops[i % shops.length], true);
+  });
+  northX.forEach(function (x, i) {
+    addBuilding(x + 3.2, -11.1, 6.2, 10 + ((i + 1) % 3) * 2.4, shops[(i + 4) % shops.length], false);
+  });
+  /* distant blocks get real facades too, not plain slabs */
+  [[-34, 6, 16], [-36, -8, 20], [34, 8, 18], [36, -6, 15], [-14, 26, 24], [10, 28, 20], [-8, -27, 22], [16, -26, 18]]
+    .forEach(function (p, i) {
+      var shop = shops[(i * 3 + 1) % shops.length];
+      var tex = buildingTexture(shop.wall, shop.sign, shop.bg, 5551 + i * 104729);
+      var face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+      var sideM = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(shop.wall).multiplyScalar(0.9),
+        map: surfaceTexture("painted_plaster_wall_color_512.webp", 4, 8, true),
+        roughness: 0.95
+      });
+      var m = new THREE.Mesh(new THREE.BoxGeometry(9, p[2], 9),
+        [face, face, sideM, sideM, face, face]);
+      m.position.set(p[0], p[2] / 2, p[1]);
+      scene.add(m);
+    });
+
+  /* Street name sign (generic) */
+  (function streetSign() {
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.1, 8), mat(0x3f4a52, 0.6));
+    pole.position.set(-4.6, WALK_Y + 1.55, 4.6); pole.castShadow = true; scene.add(pole);
+    var tex = canvasTexture(384, 96, function (g, w, h) {
+      g.fillStyle = "#1d5c3a"; g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#fff"; g.lineWidth = 5; g.strokeRect(6, 6, w - 12, h - 12);
+      g.fillStyle = "#fff";
+      g.font = "bold 52px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("街坊街", w / 2, h / 2 + 2);
+    });
+    var signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+    var sign = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.48, 0.05),
+      [mat(0x1d5c3a), mat(0x1d5c3a), mat(0x1d5c3a), mat(0x1d5c3a), signMat, signMat]);
+    sign.position.set(-4.6, WALK_Y + 2.75, 4.6); sign.castShadow = true; scene.add(sign);
+    colliders.push({ x: -4.6, z: 4.6, r: 0.3 });
+  })();
+
+  /* ---------- Lamps, trees, bins, clouds ---------- */
+  function lamp(x, z, flip) {
+    var g = new THREE.Group();
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.6, 10), mat(0x3f4a52, 0.6));
+    pole.position.y = 2.3; pole.castShadow = true; g.add(pole);
+    var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8), mat(0x3f4a52, 0.6));
+    arm.rotation.x = Math.PI / 2; arm.position.set(0, 4.55, flip * 0.7); arm.castShadow = true; g.add(arm);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfff3cf, emissive: 0xffdf9e, emissiveIntensity: 0.55, roughness: 0.4 }));
+    head.position.set(0, 4.5, flip * 1.4); g.add(head);
+    g.position.set(x, WALK_Y, z);
+    scene.add(g);
+    colliders.push({ x: x, z: z, r: 0.32 });
+  }
+  [-18, -9, 0, 9, 18].forEach(function (x) { lamp(x, 4.55, -1); });
+  [-13.5, -4.5, 4.5, 13.5].forEach(function (x) { lamp(x, -4.55, 1); });
+
+  function tree(x, z) {
+    var g = new THREE.Group();
+    var planter = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.5, 12), mat(0x8a6f55, 0.95));
+    planter.position.y = 0.25; planter.castShadow = true; planter.receiveShadow = true; g.add(planter);
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.7, 8), mat(0x6b4a2f, 1));
+    trunk.position.y = 1.3; trunk.castShadow = true; g.add(trunk);
+    [[0, 2.6, 0, 0.95], [0.55, 2.25, 0.2, 0.65], [-0.5, 2.3, -0.15, 0.7], [0.1, 3.05, -0.3, 0.6]]
+      .forEach(function (s) {
+        var leaf = new THREE.Mesh(new THREE.SphereGeometry(s[3], 14, 10), mat(0x4e8a4a, 1));
+        leaf.position.set(s[0], s[1], s[2]); leaf.castShadow = true; g.add(leaf);
+      });
+    g.position.set(x, WALK_Y, z);
+    scene.add(g);
+    colliders.push({ x: x, z: z, r: 0.75 });
+  }
+  tree(-15, 7.7); tree(-11.5, -7.7); tree(11, 7.7); tree(15.5, -7.7); tree(2.5, -7.7); tree(-19, -7.7);
+
+  function bin(x, z) {
+    var b = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.85, 12), mat(0x2e7d5b, 0.7));
+    b.position.set(x, WALK_Y + 0.43, z); b.castShadow = true; b.receiveShadow = true; scene.add(b);
+    var lid = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.07, 12), mat(0x256a4c, 0.7));
+    lid.position.set(x, WALK_Y + 0.89, z); lid.castShadow = true; scene.add(lid);
+    colliders.push({ x: x, z: z, r: 0.45 });
+  }
+  bin(-8.5, 4.7); bin(12.5, -4.7); bin(19, 4.7);
+
+  var clouds = [];
+  for (var ci = 0; ci < 7; ci++) {
+    var cg = new THREE.Group();
+    var cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.88 });
+    [[0, 0, 0, 2.2], [1.8, -0.3, 0.4, 1.5], [-1.7, -0.2, -0.3, 1.4], [0.6, 0.5, -0.5, 1.3]].forEach(function (s) {
+      var puff = new THREE.Mesh(new THREE.SphereGeometry(s[3], 12, 9), cm);
+      puff.position.set(s[0], s[1], s[2]); puff.scale.y = 0.55; cg.add(puff);
+    });
+    cg.position.set(-45 + ci * 15 + Math.random() * 6, 26 + Math.random() * 7, -28 + Math.random() * 40);
+    scene.add(cg);
+    clouds.push(cg);
+  }
+
+  /* ---------- Vegetable stall ---------- */
+  var STALL_X = 6.5, STALL_Z = 6.6;
+  (function buildStall() {
+    var g = new THREE.Group();
+    var counter = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.95, 1.15), mat(0x7a5c3e, 0.9));
+    counter.position.set(0, 0.48, 0); counter.castShadow = true; counter.receiveShadow = true; g.add(counter);
+    var top = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.09, 1.45), mat(0x9c7a52, 0.85));
+    top.position.set(0, 1.0, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
+    var board = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.07, 0.95), mat(0x2e7d5b, 0.8));
+    board.position.set(0, 1.14, -0.28); board.rotation.x = 0.32; board.castShadow = true; g.add(board);
+    [[-2.15, -0.75], [2.15, -0.75], [-2.15, 0.85], [2.15, 0.85]].forEach(function (p) {
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.7, 8), mat(0x5a4632, 0.8));
+      post.position.set(p[0], 1.35, p[1]); post.castShadow = true; g.add(post);
+    });
+    var awnTex = canvasTexture(256, 128, function (ctx, w, h) {
+      for (var i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? "#f2ede2" : "#2e7d5b";
+        ctx.fillRect(i * 32, 0, 32, h);
+      }
+    });
+    awnTex.wrapS = THREE.RepeatWrapping;
+    var awning = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.06, 2.5),
+      new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.85 }));
+    awning.position.set(0, 2.78, 0.05); awning.rotation.x = 0.16;
+    awning.castShadow = true; g.add(awning);
+    var signTex = canvasTexture(512, 96, function (ctx, w, h) {
+      ctx.fillStyle = "#1f5c40"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#ffe9b0";
+      ctx.font = "bold 54px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("大旺菜檔", w / 2, h / 2 + 2);
+    });
+    var sign = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.62, 0.08),
+      [mat(0x1f5c40), mat(0x1f5c40), mat(0x1f5c40), mat(0x1f5c40),
+       new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), mat(0x1f5c40)]);
+    sign.position.set(0, 2.32, -0.82); sign.castShadow = true; g.add(sign);
+    var vegRows = [
+      { color: 0x7fb069, r: 0.15 }, { color: 0xd64545, r: 0.11 },
+      { color: 0xf2a03d, r: 0.11 }, { color: 0x4e8a4a, r: 0.14 }
+    ];
+    vegRows.forEach(function (row, ri) {
+      for (var vi = 0; vi < 7; vi++) {
+        var v = new THREE.Mesh(new THREE.SphereGeometry(row.r, 10, 8), mat(row.color, 0.75));
+        v.position.set(-1.85 + vi * 0.62 + (ri % 2) * 0.18, 1.24 + ri * 0.055, -0.52 + ri * 0.24);
+        v.scale.y = 0.85; v.castShadow = true; g.add(v);
+      }
+    });
+    [[-2.85, -0.3, 0xe07b39], [-2.85, 0.55, 0x7fb069], [2.85, -0.2, 0xd64545]].forEach(function (c) {
+      var crate = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.42, 0.78), mat(0xb08954, 0.95));
+      crate.position.set(c[0], 0.21, c[1]); crate.castShadow = true; crate.receiveShadow = true; g.add(crate);
+      for (var k = 0; k < 5; k++) {
+        var item = new THREE.Mesh(new THREE.SphereGeometry(0.13, 9, 7), mat(c[2], 0.8));
+        item.position.set(c[0] - 0.22 + (k % 3) * 0.22, 0.48, c[1] - 0.14 + Math.floor(k / 3) * 0.28);
+        item.castShadow = true; g.add(item);
+      }
+    });
+    var scaleBase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.3), mat(0xc0c6cb, 0.4));
+    scaleBase.position.set(1.75, 1.2, 0.35); scaleBase.castShadow = true; g.add(scaleBase);
+    var pan = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.05, 14), mat(0xd8dde1, 0.35));
+    pan.position.set(1.75, 1.42, 0.35); pan.castShadow = true; g.add(pan);
+    g.position.set(STALL_X, WALK_Y, STALL_Z);
+    scene.add(g);
+    boxColliders.push({ minX: STALL_X - 2.35, maxX: STALL_X + 2.35, minZ: STALL_Z - 0.85, maxZ: STALL_Z + 0.75 });
+    colliders.push({ x: STALL_X - 2.85, z: STALL_Z - 0.3, r: 0.62 });
+    colliders.push({ x: STALL_X - 2.85, z: STALL_Z + 0.55, r: 0.62 });
+    colliders.push({ x: STALL_X + 2.85, z: STALL_Z - 0.2, r: 0.62 });
+  })();
+
+  /* ---------- Collision ---------- */
+  function collide(pos, radius, ignoreCars) {
+    pos.x = clamp(pos.x, -21.5, 21.5);
+    pos.z = clamp(pos.z, -8.1, 8.1);
+    var i, c, dx, dz, d, min;
+    for (i = 0; i < colliders.length; i++) {
+      c = colliders[i];
+      dx = pos.x - c.x; dz = pos.z - c.z;
+      d = Math.hypot(dx, dz); min = c.r + radius;
+      if (d > 0.0001 && d < min) {
+        pos.x = c.x + dx / d * min;
+        pos.z = c.z + dz / d * min;
+      }
+    }
+    for (i = 0; i < boxColliders.length; i++) {
+      var b = boxColliders[i];
+      var nx = clamp(pos.x, b.minX, b.maxX);
+      var nz = clamp(pos.z, b.minZ, b.maxZ);
+      dx = pos.x - nx; dz = pos.z - nz;
+      d = Math.hypot(dx, dz);
+      if (d < radius) {
+        if (d > 0.0001) { pos.x = nx + dx / d * radius; pos.z = nz + dz / d * radius; }
+        /* inside the box: pop out through the NEAREST face (was: always the
+           north face, which teleported a knocked-back keung to the far side
+           of the stall, out of punch range, and he could never get back) */
+        else {
+          var dl = pos.x - b.minX, dr = b.maxX - pos.x;
+          var dn = pos.z - b.minZ, ds = b.maxZ - pos.z;
+          var m = Math.min(dl, dr, dn, ds);
+          if (m === dl) pos.x = b.minX - radius;
+          else if (m === dr) pos.x = b.maxX + radius;
+          else if (m === dn) pos.z = b.minZ - radius;
+          else pos.z = b.maxZ + radius;
+        }
+      }
+    }
+    if (!ignoreCars) {
+      for (i = 0; i < cars.length; i++) {
+        var car = cars[i];
+        if (car === G.driving) continue;
+        dx = pos.x - car.group.position.x; dz = pos.z - car.group.position.z;
+        d = Math.hypot(dx, dz); min = 1.55 + radius;
+        if (d > 0.0001 && d < min) {
+          pos.x = car.group.position.x + dx / d * min;
+          pos.z = car.group.position.z + dz / d * min;
+        }
+      }
+    }
+  }
+  /* waypoint around the stall if the straight line crosses it.
+     (Was: only tested the single line z = minZ - pad, so an NPC standing in
+     the pad strip just north of the stall — exactly where collide() leaves
+     them, z = minZ - 0.34 — never triggered a detour and walked into the
+     wall forever. Now: a proper segment-vs-expanded-box test.) */
+  function steerTarget(from, to) {
+    var b = boxColliders[0];
+    var pad = 0.30; // just under the NPC radius (0.34): paths that only graze
+    // the stall don't detour, and an NPC popped out to face + radius
+    // (z = 7.69 south face) is NOT "inside" the expanded box
+    var minX = b.minX - pad, maxX = b.maxX + pad;
+    var minZ = b.minZ - pad, maxZ = b.maxZ + pad;
+    function crossesZ(zFace) {
+      if ((from.z - zFace) * (to.z - zFace) >= 0) return false;
+      var t = (zFace - from.z) / (to.z - from.z);
+      var x = from.x + (to.x - from.x) * t;
+      return x > minX && x < maxX;
+    }
+    function crossesX(xFace) {
+      if ((from.x - xFace) * (to.x - xFace) >= 0) return false;
+      var t = (xFace - from.x) / (to.x - from.x);
+      var z = from.z + (to.z - from.z) * t;
+      return z > minZ && z < maxZ;
+    }
+    var inside = from.x > minX && from.x < maxX && from.z > minZ && from.z < maxZ;
+    if (inside || crossesZ(minZ) || crossesZ(maxZ) || crossesX(minX) || crossesX(maxX)) {
+      var left = { x: b.minX - 1.1, z: b.minZ - 0.9 };
+      var right = { x: b.maxX + 1.1, z: b.minZ - 0.9 };
+      return dist2d(from, left) < dist2d(from, right) ? left : right;
+    }
+    return to;
+  }
+
+  /* ---------- Jump (original walker.js: Space, 0.45 m apex, soft landing dip;
+     collisions stay at ground level, so a jump never clears a wall) ---------- */
+  var JUMP_V = Math.sqrt(2 * 9.8 * 0.45);
+  var airY = 0, airVy = 0, jumpDip = 0, jumpDipV = 0;
+  var peakAirY = 0; /* debug: highest airY of the current jump (frames are
+     atomic to probes, so the mid-frame peak is invisible from outside) */
+  function tryJump() {
+    if (!G.started || G.over || dialogue || G.driving || airY > 0.001) return;
+    airVy = JUMP_V;
+    peakAirY = 0;
+    sfx.whoosh();
+  }
+
+  /* ---------- Game state ---------- */
+  var G = {
+    started: false, stage: 0, money: 0, hp: 100, stars: 0,
+    hasGun: false, ammo: 0, aiming: false, firstPerson: false,
+    driving: null, lastCrimeAt: -99, lastHurtAt: -99, starDecayAt: 0,
+    punchCdUntil: 0, kickCdUntil: 0, fireCdUntil: 0, policeShoutAt: -99,
+    over: false
+  };
+  var now = 0; // seconds, game clock
+
+  /* Voice: MiniMax 粵語 (speech-2.8-hd, 有情緒版) + 用戶自己嘅 4 段男聲錄音.
+     來源: Godot 版 assets/audio/voice/ + voice_map.json (54 項: 53 ready + 1 tts_only).
+     女路人嗰 3 段用戶錄音 (ped-female-bump/scream/run, 男聲扮女角) 已拎走,
+     改用 MiniMax ped_female_panic_01-03. wong_challenge 冇檔, 繼續用 TTS.
+     陌生人 YouTube 聲 (ped-male-curse) 絕對唔加, 嗰句用 TTS. */
+  var VOICE_FILES = {
+    "apo_01": "assets/audio/voice/apo_01.mp3",
+    "apo_02": "assets/audio/voice/apo_02.mp3",
+    "apo_03": "assets/audio/voice/apo_03.mp3",
+    "apo_04": "assets/audio/voice/apo_04.mp3",
+    "apo_05": "assets/audio/voice/apo_05.mp3",
+    "apo_06": "assets/audio/voice/apo_06.mp3",
+    "biu_01": "assets/audio/voice/biu_01.mp3",
+    "biu_02": "assets/audio/voice/biu_02.mp3",
+    "biu_03": "assets/audio/voice/biu_03.mp3",
+    "fai_01": "assets/audio/voice/fai_01.mp3",
+    "fai_02": "assets/audio/voice/fai_02.mp3",
+    "fai_03": "assets/audio/voice/fai_03.mp3",
+    "fai_04": "assets/audio/voice/fai_04.mp3",
+    "fai_05": "assets/audio/voice/fai_05.mp3",
+    "fan_01": "assets/audio/voice/fan_01.mp3",
+    "fan_02": "assets/audio/voice/fan_02.mp3",
+    "fan_03": "assets/audio/voice/fan_03.mp3",
+    "fan_04": "assets/audio/voice/fan_04.mp3",
+    "fan_05": "assets/audio/voice/fan_05.mp3",
+    "gau_01": "assets/audio/voice/gau_01.mp3",
+    "gau_02": "assets/audio/voice/gau_02.mp3",
+    "gau_03": "assets/audio/voice/gau_03.mp3",
+    "kinye_01": "assets/audio/voice/kinye_01.mp3",
+    "kinye_02": "assets/audio/voice/kinye_02.mp3",
+    "kinye_03": "assets/audio/voice/kinye_03.mp3",
+    "kinye_04": "assets/audio/voice/kinye_04.mp3",
+    "kinye_05": "assets/audio/voice/kinye_05.mp3",
+    "kinye_06": "assets/audio/voice/kinye_06.mp3",
+    "kinye_07": "assets/audio/voice/kinye_07.mp3",
+    "kinye_08": "assets/audio/voice/kinye_08.mp3",
+    "kinye_09": "assets/audio/voice/kinye_09.mp3",
+    "kinye_10": "assets/audio/voice/kinye_10.mp3",
+    "kinye_11": "assets/audio/voice/kinye_11.mp3",
+    "kinye_12": "assets/audio/voice/kinye_12.mp3",
+    "kinye_13": "assets/audio/voice/kinye_13.mp3",
+    "ped_female_blocked_01": "assets/audio/voice/ped_female_blocked_01.mp3",
+    "ped_female_curse_01": "assets/audio/voice/ped_female_curse_01.mp3",
+    "ped_female_curse_02": "assets/audio/voice/ped_female_curse_02.mp3",
+    "ped_female_curse_03": "assets/audio/voice/ped_female_curse_03.mp3",
+    "ped_female_panic_01": "assets/audio/voice/ped_female_panic_01.mp3",
+    "ped_female_panic_02": "assets/audio/voice/ped_female_panic_02.mp3",
+    "ped_female_panic_03": "assets/audio/voice/ped_female_panic_03.mp3",
+    "ped_male_blocked_01": "assets/audio/voice/ped_male_blocked_01.mp3",
+    "ped_male_curse_01": "assets/audio/voice/ped_male_curse_01.mp3",
+    "ped_male_curse_02": "assets/audio/voice/ped_male_curse_02.mp3",
+    "ped_male_curse_03": "assets/audio/voice/ped_male_curse_03.mp3",
+    "wong_01": "assets/audio/voice/wong_01.mp3",
+    "wong_02": "assets/audio/voice/wong_02.mp3",
+    "wong_03": "assets/audio/voice/wong_03.mp3",
+    "police-chase": "assets/audio/voice/police-chase.mp3",
+    "wong-refuse": "assets/audio/voice/wong-refuse.mp3",
+    "wong-down": "assets/audio/voice/wong-down.mp3",
+    "ped-male-fight": "assets/audio/voice/ped-male-fight.mp3"
+  };
+  var voiceCache = {};
+  var soundOn = true;
+  var voiceLog = []; // verification: every MP3 / TTS line played, in order
+  var soundBtn = document.getElementById("sound-btn");
+  function playRecording(key) {
+    if (!soundOn || !VOICE_FILES[key]) return false;
+    voiceLog.push({ at: now, kind: "mp3", key: key });
+    try {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      var a = voiceCache[key];
+      if (!a) { a = new Audio(VOICE_FILES[key]); a.preload = "auto"; voiceCache[key] = a; }
+      a.currentTime = 0;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) { /* voice is optional */ }
+    return true;
+  }
+  function pickVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    var voices = window.speechSynthesis.getVoices();
+    var i;
+    for (i = 0; i < voices.length; i++) if (/^yue/i.test(voices[i].lang)) return voices[i];
+    for (i = 0; i < voices.length; i++) if (/zh[-_]HK/i.test(voices[i].lang)) return voices[i];
+    for (i = 0; i < voices.length; i++) if (/^zh/i.test(voices[i].lang)) return voices[i];
+    return null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = function () { window.speechSynthesis.getVoices(); };
+  }
+  function speak(text, pitch, rate) {
+    if (!soundOn || !("speechSynthesis" in window)) return;
+    voiceLog.push({ at: now, kind: "tts", text: text });
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-HK";
+      var v = pickVoice();
+      if (v) u.voice = v;
+      u.rate = rate || 0.95;
+      u.pitch = pitch || 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* TTS is optional */ }
+  }
+  soundBtn.addEventListener("click", function () {
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? "聲音：開" : "聲音：關";
+    if (!soundOn) {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      Object.keys(voiceCache).forEach(function (k) { voiceCache[k].pause(); });
+      stopEngine();
+    } else if (G.driving) startEngine();
+  });
+
+  /* Subtitle toast */
+  var subtitleEl = document.getElementById("subtitle");
+  var subtitleUntil = 0;
+  function showSubtitle(text, dur) {
+    subtitleEl.textContent = text;
+    subtitleEl.classList.add("show");
+    subtitleUntil = now + (dur || 3);
+  }
+  /* spoken line with subtitle; voice = recording key, else TTS */
+  function sayLine(who, text, opts) {
+    opts = opts || {};
+    showSubtitle(who ? who + "：「" + text + "」" : text, opts.dur || 3.2);
+    if (opts.voice) playRecording(opts.voice);
+    else speak(text, opts.pitch, opts.rate);
+  }
+
+  /* Pedestrian reaction lines (MiniMax, random pick per sex) */
+  var CURSES = {
+    f: [["ped_female_curse_01", "你撞到我呀！行路唔帶眼呀？"], ["ped_female_curse_02", "痴線！你撞咩呀！"], ["ped_female_curse_03", "衰人！撞到我唔識道歉呀？"]],
+    m: [["ped_male_curse_01", "你撞撚我呀？想死呀？"], ["ped_male_curse_02", "行路睇路啦！盲嘅咩？"], ["ped_male_curse_03", "吊你老母！撞到我！"]]
+  };
+  var PANICS = [["ped_female_panic_01", "呀！唔好打我呀！"], ["ped_female_panic_02", "救命呀！"], ["ped_female_panic_03", "呀！打人呀！"]];
+  var BLOCKEDS = { f: ["ped_female_blocked_01", "柒頭咪阻住曬啦"], m: ["ped_male_blocked_01", "柒頭咪阻住曬啦"] };
+  function pickOne(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function pickCurse(sex) { var c = pickOne(CURSES[sex] || CURSES.m); return { id: c[0], text: c[1] }; }
+  function pickPanic() { var c = pickOne(PANICS); return { id: c[0], text: c[1] }; }
+  function pickBlocked(sex) { var c = BLOCKEDS[sex] || BLOCKEDS.m; return { id: c[0], text: c[1] }; }
+
+  /* ---------- Synth SFX ---------- */
+  var audioCtx = null, engineOsc = null, engineGain = null;
+  function ensureAudio() {
+    if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+  }
+  function noiseBurst(dur, freq, gain, type) {
+    if (!audioCtx || !soundOn) return;
+    try {
+      var len = Math.floor(audioCtx.sampleRate * dur);
+      var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      var src = audioCtx.createBufferSource(); src.buffer = buf;
+      var f = audioCtx.createBiquadFilter(); f.type = type || "lowpass"; f.frequency.value = freq;
+      var g = audioCtx.createGain(); g.gain.value = gain;
+      src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+      src.start();
+    } catch (e) {}
+  }
+  function tone(freqA, freqB, dur, gain, type) {
+    if (!audioCtx || !soundOn) return;
+    try {
+      var o = audioCtx.createOscillator(); o.type = type || "sine";
+      o.frequency.setValueAtTime(freqA, audioCtx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(Math.max(20, freqB), audioCtx.currentTime + dur);
+      var g = audioCtx.createGain();
+      g.gain.setValueAtTime(gain, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch (e) {}
+  }
+  var sfx = {
+    whoosh: function () { noiseBurst(0.14, 900, 0.10, "bandpass"); },
+    hit: function () { tone(140, 55, 0.16, 0.30); noiseBurst(0.08, 500, 0.16); },
+    kick: function () { tone(110, 45, 0.2, 0.34); noiseBurst(0.1, 420, 0.18); },
+    gun: function () { noiseBurst(0.22, 2600, 0.5); tone(160, 40, 0.18, 0.4, "triangle"); },
+    dry: function () { tone(900, 500, 0.05, 0.08, "square"); },
+    pickup: function () { tone(660, 990, 0.14, 0.14, "triangle"); },
+    cash: function () { tone(880, 1320, 0.16, 0.14, "triangle"); },
+    quest: function () { tone(523, 523, 0.14, 0.14, "triangle"); setTimeout(function () { tone(784, 784, 0.2, 0.14, "triangle"); }, 130); },
+    crash: function () { noiseBurst(0.3, 350, 0.4); tone(90, 40, 0.3, 0.3); },
+    horn: function () { tone(370, 370, 0.35, 0.16, "square"); }
+  };
+  function startEngine() {
+    if (!audioCtx || !soundOn || engineOsc) return;
+    try {
+      engineOsc = audioCtx.createOscillator(); engineOsc.type = "sawtooth";
+      engineOsc.frequency.value = 55;
+      var f = audioCtx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 320;
+      engineGain = audioCtx.createGain(); engineGain.gain.value = 0.045;
+      engineOsc.connect(f); f.connect(engineGain); engineGain.connect(audioCtx.destination);
+      engineOsc.start();
+    } catch (e) { engineOsc = null; }
+  }
+  function stopEngine() {
+    if (engineOsc) { try { engineOsc.stop(); } catch (e) {} engineOsc = null; engineGain = null; }
+  }
+
+  /* ---------- Characters (Mixamo GLB + shared clips) ---------- */
+  var MODEL_NAMES = ["josh", "martha", "bryce", "suzie", "sophie", "elizabeth", "megan", "lewis", "shannon"];
+  var modelScenes = {};
+  var clipLib = {};      // name -> AnimationClip
+  var combatClipNames = {};
+  var combatScene = null;
+  var clipsHipsLen = 1;
+  var carScene = null;
+  var assetsReady = false;
+
+  function loadAssets(onProgress) {
+    var loader = new THREE.GLTFLoader();
+    if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder);
+    var jobs = [];
+    var done = 0, total = MODEL_NAMES.length + 3;
+    function tick() { done++; onProgress(done / total); }
+    MODEL_NAMES.forEach(function (name) {
+      jobs.push(loader.loadAsync("assets/models/people/" + name + "-512.glb").then(function (g) {
+        modelScenes[name] = g.scene; tick();
+      }));
+    });
+    jobs.push(loader.loadAsync("assets/models/people/clips.glb").then(function (g) {
+      g.animations.forEach(function (c) { clipLib[c.name] = c; });
+      var hips = g.scene.getObjectByName("mixamorigHips");
+      if (hips) clipsHipsLen = hips.position.length() || 1;
+      tick();
+    }));
+    jobs.push(loader.loadAsync("assets/models/people/combat.glb").then(function (g) {
+      combatScene = g.scene;
+      g.animations.forEach(function (c) {
+        if (!clipLib[c.name]) { clipLib[c.name] = c; combatClipNames[c.name] = true; }
+      });
+      tick();
+    }));
+    jobs.push(loader.loadAsync("assets/models/convertible.glb").then(function (g) {
+      carScene = g.scene; tick();
+    }));
+    return Promise.all(jobs);
+  }
+
+  function retargetCombatClip(char, srcClip) {
+    var fps = 30;
+    var duration = Math.max(0.05, srcClip.duration);
+    var frames = Math.max(2, Math.round(duration * fps) + 1);
+    var times = [];
+    var quatValues = {};
+    char.boneList.forEach(function (b) { quatValues[b.name] = []; });
+    var hipsValues = [];
+    var mixer = new THREE.AnimationMixer(combatScene);
+    var action = mixer.clipAction(srcClip);
+    action.play();
+    var combatBones = {};
+    combatScene.traverse(function (o) { if (o.isBone) combatBones[o.name] = o; });
+    var k = char.height / 1.83;
+    var tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
+    var tmpV = new THREE.Vector3();
+    for (var f = 0; f < frames; f++) {
+      var t = Math.min(duration, f / fps);
+      times.push(t);
+      mixer.setTime(t);
+      combatScene.updateMatrixWorld(true);
+      /* desired world quaternions: combat world delta (rest = identity)
+         applied onto character rest world orientation */
+      var desired = {};
+      char.boneList.forEach(function (b) {
+        var cb = combatBones[b.name];
+        if (cb) cb.getWorldQuaternion(tmpQ); else tmpQ.identity();
+        desired[b.name] = tmpQ.clone().multiply(char.restWorld[b.name]);
+      });
+      char.boneList.forEach(function (b) {
+        var parentDesired = (b.parent && b.parent.isBone && desired[b.parent.name])
+          ? desired[b.parent.name]
+          : (b.parent ? (function () {
+              var q = new THREE.Quaternion();
+              b.parent.getWorldQuaternion(q);
+              return q;
+            })() : new THREE.Quaternion());
+        tmpQ2.copy(parentDesired).invert().multiply(desired[b.name]);
+        quatValues[b.name].push(tmpQ2.x, tmpQ2.y, tmpQ2.z, tmpQ2.w);
+      });
+      var combatHips = combatBones.mixamorigHips;
+      if (combatHips) combatHips.getWorldPosition(tmpV); else tmpV.set(0, 0.96, 0);
+      tmpV.multiplyScalar(k);
+      tmpV.y += char.restHipsWorld.y - 0.961 * k;
+      tmpV.x = char.restHipsWorld.x;
+      tmpV.z = char.restHipsWorld.z;
+      tmpV.applyMatrix4(char.hipsParentInv);
+      hipsValues.push(tmpV.x, tmpV.y, tmpV.z);
+    }
+    action.stop();
+    mixer.uncacheClip(srcClip);
+    var tracks = [];
+    char.boneList.forEach(function (b) {
+      tracks.push(new THREE.QuaternionKeyframeTrack(
+        b.name + ".quaternion", times, quatValues[b.name]));
+    });
+    tracks.push(new THREE.VectorKeyframeTrack(
+      "mixamorigHips.position", times, hipsValues));
+    return new THREE.AnimationClip(srcClip.name, duration, tracks);
+  }
+
+  function makeCharacter(model, opts) {
+    opts = opts || {};
+    var inner = THREE.SkeletonUtils.clone(modelScenes[model]);
+    var group = new THREE.Group();
+    group.add(inner);
+    /* scale by bone world positions (skinned-mesh bounding boxes lie) */
+    inner.updateMatrixWorld(true);
+    var headBone = inner.getObjectByName("mixamorigHead");
+    var footBone = inner.getObjectByName("mixamorigLeftFoot");
+    var hv = new THREE.Vector3(), fv = new THREE.Vector3();
+    if (headBone) headBone.getWorldPosition(hv);
+    if (footBone) footBone.getWorldPosition(fv);
+    var rawH = Math.max(0.1, Math.abs(hv.y - fv.y) * 1.14);
+    var s = (opts.height || 1.72) / rawH;
+    inner.scale.setScalar(s);
+    inner.updateMatrixWorld(true);
+    if (footBone) {
+      footBone.getWorldPosition(fv);
+      inner.position.y = -fv.y + 0.03;
+    }
+    inner.traverse(function (o) {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.frustumCulled = false;
+        /* Lift Mixamo materials so skin and clothes read in daylight instead
+           of silhouetting: strong environment response plus a whisper of
+           emissive from their own texture to open up the shadow side. */
+        var mats = Array.isArray(o.material) ? o.material : [o.material];
+        o.material = mats.map(function (m) {
+          var c = m.clone();
+          if (opts.tint && c.color) c.color.multiply(new THREE.Color(opts.tint));
+          if (c.isMeshStandardMaterial) {
+            c.envMapIntensity = 2.0;
+            c.roughness = Math.min(c.roughness == null ? 0.72 : c.roughness, 0.78);
+            if (c.map) {
+              c.emissive = new THREE.Color(0xffffff);
+              c.emissiveMap = c.map;
+              c.emissiveIntensity = 0.32;
+            }
+          }
+          return c;
+        });
+        if (!Array.isArray(o.material)) o.material = o.material[0];
+        if (mats.length === 1) o.material = o.material[0];
+      }
+    });
+    var mixer = new THREE.AnimationMixer(inner);
+    var hips = inner.getObjectByName("mixamorigHips");
+    var ratio = hips ? (hips.position.length() / clipsHipsLen) : 1;
+    var actions = {};
+    var char = {
+      group: group, inner: inner, mixer: mixer, height: opts.height || 1.72,
+      locoName: null, locoAction: null, busyUntil: 0, bones: {}
+    };
+    ["mixamorigRightArm", "mixamorigRightForeArm", "mixamorigRightHand",
+     "mixamorigLeftArm", "mixamorigLeftForeArm", "mixamorigLeftHand",
+     "mixamorigHead", "mixamorigHips"].forEach(function (bn) {
+      char.bones[bn] = inner.getObjectByName(bn);
+    });
+    /* rest-pose world quaternions for combat-clip retargeting */
+    char.restWorld = {};
+    char.boneList = [];
+    inner.updateMatrixWorld(true);
+    inner.traverse(function (o) {
+      if (o.isBone) {
+        char.boneList.push(o);
+        var q = new THREE.Quaternion();
+        o.getWorldQuaternion(q);
+        char.restWorld[o.name] = q;
+      }
+    });
+    var hipsBone = char.bones.mixamorigHips;
+    char.restHipsWorld = new THREE.Vector3();
+    if (hipsBone) hipsBone.getWorldPosition(char.restHipsWorld);
+    char.hipsParentInv = new THREE.Matrix4();
+    if (hipsBone && hipsBone.parent) {
+      hipsBone.parent.updateWorldMatrix(true, false);
+      char.hipsParentInv.copy(hipsBone.parent.matrixWorld).invert();
+    }
+    function getAction(name) {
+      if (actions[name]) return actions[name];
+      var src = clipLib[name];
+      if (!src) return null;
+      var clip;
+      if (combatClipNames[name] && combatScene) {
+        /* combat rig is Y-up/metres with identity rest rotations;
+           characters are Z-up/cm. Sample combat world rotations and
+           convert to character-local rotations via rest poses. */
+        clip = retargetCombatClip(char, src);
+        clip.name = name;
+      } else {
+        clip = src.clone();
+        clip.tracks.forEach(function (tr) {
+          if (tr.name === "mixamorigHips.position") {
+            var v = tr.values;
+            var x0 = v[0], z0 = v[2];
+            for (var i = 0; i < v.length; i += 3) {
+              v[i] = x0 * ratio;            // lock root XZ: no drift
+              v[i + 1] = v[i + 1] * ratio;
+              v[i + 2] = z0 * ratio;
+            }
+          }
+        });
+      }
+      var act = mixer.clipAction(clip);
+      actions[name] = act;
+      return act;
+    }
+    char.setLoco = function (name, timeScale) {
+      if (now < char.busyUntil) return;
+      if (char.locoName === name) {
+        if (char.locoAction) char.locoAction.timeScale = timeScale || 1;
+        return;
+      }
+      var next = getAction(name);
+      if (!next) return;
+      next.reset();
+      next.setLoop(THREE.LoopRepeat, Infinity);
+      next.timeScale = timeScale || 1;
+      next.fadeIn(0.22);
+      next.play();
+      if (char.locoAction && char.locoAction !== next) char.locoAction.fadeOut(0.22);
+      char.locoName = name;
+      char.locoAction = next;
+    };
+    char.playOnce = function (name, timeScale) {
+      var act = getAction(name);
+      if (!act) return 0;
+      var dur = act.getClip().duration / (timeScale || 1);
+      act.reset();
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = true;
+      act.timeScale = timeScale || 1;
+      act.fadeIn(0.08);
+      act.play();
+      if (char.locoAction) char.locoAction.fadeOut(0.08);
+      char.busyUntil = now + dur;
+      char.locoName = null;
+      char.locoAction = null;
+      return dur;
+    };
+    char.forceLoco = function (name, timeScale) {
+      char.busyUntil = 0;
+      char.setLoco(name, timeScale);
+    };
+    return char;
+  }
+
+  /* ---------- Nameplates ---------- */
+  function nameplate(text, gold) {
+    var tex = canvasTexture(256, 80, function (g, w, h) {
+      g.fillStyle = gold ? "rgba(90,58,8,0.85)" : "rgba(16,22,28,0.78)";
+      var r = 26;
+      g.beginPath();
+      g.moveTo(28 + r, 8); g.lineTo(w - 28 - r, 8); g.quadraticCurveTo(w - 28, 8, w - 28, 8 + r);
+      g.lineTo(w - 28, h - 8 - r); g.quadraticCurveTo(w - 28, h - 8, w - 28 - r, h - 8);
+      g.lineTo(28 + r, h - 8); g.quadraticCurveTo(28, h - 8, 28, h - 8 - r);
+      g.lineTo(28, 8 + r); g.quadraticCurveTo(28, 8, 28 + r, 8); g.fill();
+      if (gold) { g.strokeStyle = "#ffb340"; g.lineWidth = 4; g.stroke(); }
+      g.fillStyle = "#ffffff";
+      g.font = "bold 40px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, w / 2, h / 2 + 2);
+    });
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(1.3, 0.41, 1);
+    return sp;
+  }
+  function questMark() {
+    var tex = canvasTexture(128, 128, function (g) {
+      g.fillStyle = "#ffb340";
+      g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 7; g.strokeStyle = "#ffffff"; g.stroke();
+      g.fillStyle = "#1c242c";
+      g.font = "900 72px sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("!", 64, 68);
+    });
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(0.55, 0.55, 1);
+    return sp;
+  }
+
+  /* ---------- Gun meshes ---------- */
+  function buildGunMesh(scale) {
+    var g = new THREE.Group();
+    var dark = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.45, metalness: 0.65 });
+    var gripM = new THREE.MeshStandardMaterial({ color: 0x4a3520, roughness: 0.8, metalness: 0.1 });
+    var body = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.075, 0.3), dark);
+    body.position.set(0, 0.02, 0.08); body.castShadow = true; g.add(body);
+    var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.12, 10), dark);
+    barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.035, 0.28); g.add(barrel);
+    var sight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.035, 0.02), dark);
+    sight.position.set(0, 0.075, 0.2); g.add(sight);
+    var grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.055), gripM);
+    grip.position.set(0, -0.07, -0.02); grip.rotation.x = 0.35; grip.castShadow = true; g.add(grip);
+    var mag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.1, 0.045), dark);
+    mag.position.set(0, -0.06, 0.13); mag.rotation.x = -0.15; g.add(mag);
+    g.scale.setScalar(scale || 1);
+    return g;
+  }
+
+  /* ---------- People ---------- */
+  var npcs = [];
+  var npcById = {};
+  var player = null;       // character
+  var playerPlate = null;
+  var heading = Math.PI / 2;
+  var mark = questMark();
+  scene.add(mark);
+
+  function addNpc(def) {
+    var char = makeCharacter(def.model, { height: def.height, tint: def.tint });
+    char.group.position.set(def.x, groundY(def.z), def.z);
+    char.group.rotation.y = def.heading || 0;
+    scene.add(char.group);
+    var plate = nameplate(def.name, !!def.quest);
+    plate.position.y = (def.height || 1.72) + 0.42 + (npcs.length % 3) * 0.17;
+    char.group.add(plate);
+    if (def.cap) {
+      var capG = new THREE.Group();
+      var capTop = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.26), mat(0x1c2f5e, 0.7));
+      capTop.castShadow = true; capG.add(capTop);
+      var brim = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.025, 0.14), mat(0x141f42, 0.7));
+      brim.position.set(0, -0.045, 0.18); capG.add(brim);
+      var badge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.015),
+        new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.35, metalness: 0.6 }));
+      badge.position.set(0, 0.01, 0.135); capG.add(badge);
+      capG.position.y = (def.height || 1.72) - 0.04;
+      capG.rotation.x = -0.06;
+      char.group.add(capG);
+    }
+    var npc = {
+      id: def.id, name: def.name, sex: def.sex, kind: def.kind || "ped",
+      char: char, group: char.group, plate: plate,
+      hp: def.hp || 50, maxHp: def.hp || 50,
+      state: def.state || "idle", home: { x: def.x, z: def.z },
+      homeHeading: def.heading || 0, heading: def.heading || 0,
+      lane: def.lane || 0, dir: def.dir || 1, speed: def.speed || 1.25,
+      walkClip: def.walkClip || (def.sex === "f" ? "walk_casual_f" : "walk_casual_m"),
+      runClip: def.sex === "f" ? "run_f" : "run_slow",
+      idleClip: def.idleClip || "idle_standing",
+      pitch: def.pitch || (def.sex === "f" ? 1.25 : 0.85),
+      atkCdUntil: 0, shoutAt: -99, bumpAt: -99, downUntil: 0, calmAt: 0,
+      curseAt: -99, blockedAt: -99, detour: null,
+      hostile: false, talked: 0, looted: false, respawnAt: 0, quest: !!def.quest
+    };
+    npcs.push(npc);
+    npcById[def.id] = npc;
+    return npc;
+  }
+
+  function createPeople() {
+    player = makeCharacter("josh", { height: 1.76 });
+    player.group.position.set(-9.5, WALK_Y, 5.7);
+    player.group.rotation.y = heading;
+    scene.add(player.group);
+    playerPlate = nameplate("堅爺", true);
+    playerPlate.position.y = 2.2;
+    player.group.add(playerPlate);
+    player.setLoco("idle_standing");
+
+    /* quest NPCs */
+    addNpc({ id: "granny", name: "陳太", sex: "f", kind: "quest", quest: true, model: "martha",
+      x: -6.5, z: 5.2, heading: -Math.PI / 2 + 0.3, height: 1.58, hp: 40, pitch: 1.3,
+      walkClip: "walk_stroll_old", idleClip: "idle_looking_around" });
+    addNpc({ id: "keung", name: "大旺", sex: "m", kind: "quest", quest: true, model: "bryce",
+      x: STALL_X, z: STALL_Z + 1.45, heading: Math.PI, height: 1.78, hp: 90, pitch: 0.8,
+      state: "stall", idleClip: "idle_breathing" });
+    addNpc({ id: "ahfai", name: "阿輝", sex: "m", kind: "quest", quest: true, model: "lewis",
+      x: -13, z: -5.7, heading: 0.2, height: 1.72, hp: 60, pitch: 0.95 });
+    addNpc({ id: "abiu", name: "阿標", sex: "m", kind: "quest", quest: true, model: "shannon",
+      x: 2, z: 5.35, heading: Math.PI / 2, height: 1.74, hp: 80, pitch: 0.75,
+      state: "patrol", lane: 5.35, dir: 1, speed: 1.55 });
+    addNpc({ id: "afan", name: "阿芬", sex: "f", kind: "quest", quest: true, model: "suzie",
+      x: 13, z: -5.7, heading: -0.2, height: 1.66, hp: 45, pitch: 1.2,
+      idleClip: "idle_weight_shift_f" });
+    addNpc({ id: "agau", name: "阿九", sex: "m", kind: "quest", quest: true, model: "bryce",
+      x: 16.5, z: 6.3, heading: Math.PI + 0.4, height: 1.7, hp: 85, pitch: 0.7,
+      tint: 0xb8a888, idleClip: "idle_stretch_arms" });
+
+    /* pedestrians */
+    var pedDefs = [
+      { model: "sophie", sex: "f", lane: 5.35, dir: 1, x: -16, speed: 1.3, walkClip: "walk_feminine_f" },
+      { model: "elizabeth", sex: "f", lane: -5.35, dir: -1, x: 8, speed: 1.2, walkClip: "walk_casual_f" },
+      { model: "megan", sex: "f", lane: 5.35, dir: -1, x: 15, speed: 1.4, walkClip: "walk_texting_f" },
+      { model: "suzie", sex: "f", lane: -5.35, dir: 1, x: -4, speed: 1.15, walkClip: "walk_briefcase_f", tint: 0xd8c8e8 },
+      { model: "lewis", sex: "m", lane: -5.35, dir: 1, x: 17, speed: 1.35, walkClip: "walk_casual_m", tint: 0xc8d8c8 },
+      { model: "shannon", sex: "m", lane: 5.35, dir: 1, x: -12, speed: 1.45, walkClip: "walk_happy_m", tint: 0xe8d0b8 },
+      { model: "bryce", sex: "m", lane: -5.35, dir: -1, x: -18, speed: 1.25, walkClip: "walk_shopping_bag_m", tint: 0xb8c8e0 },
+      { model: "josh", sex: "m", lane: 5.35, dir: -1, x: 19, speed: 1.3, walkClip: "walk_texting_m", tint: 0xe0b8b8 }
+    ];
+    pedDefs.forEach(function (d, i) {
+      addNpc({ id: "ped" + i, name: d.sex === "f" ? "女路人" : "男路人", sex: d.sex, kind: "ped",
+        model: d.model, x: d.x, z: d.lane, heading: d.dir > 0 ? Math.PI / 2 : -Math.PI / 2,
+        height: d.sex === "f" ? 1.66 : 1.74, hp: 50, state: "patrol",
+        lane: d.lane, dir: d.dir, speed: d.speed, walkClip: d.walkClip, tint: d.tint });
+    });
+
+    /* police */
+    addNpc({ id: "police0", name: "差人", sex: "m", kind: "police", model: "shannon",
+      x: -18, z: -5.35, heading: Math.PI / 2, height: 1.78, hp: 70, pitch: 0.8,
+      state: "patrol", lane: -5.35, dir: 1, speed: 1.5, tint: 0x5a6ea8, cap: true });
+    addNpc({ id: "police1", name: "差人", sex: "m", kind: "police", model: "lewis",
+      x: 18, z: 5.35, heading: -Math.PI / 2, height: 1.76, hp: 70, pitch: 0.85,
+      state: "patrol", lane: 5.35, dir: -1, speed: 1.5, tint: 0x5a6ea8, cap: true });
+
+    npcs.forEach(function (n) {
+      n.char.setLoco(n.state === "patrol" ? n.walkClip : n.idleClip);
+    });
+  }
+
+  /* ---------- Cars ---------- */
+  var cars = [];
+  function createCars() {
+    var defs = [
+      { x: -14, z: 2.2, heading: Math.PI / 2, color: 0xc23b3b },
+      { x: 9, z: -2.2, heading: -Math.PI / 2, color: 0x3b6ec2 },
+      { x: 18.5, z: 2.2, heading: Math.PI / 2, color: 0xe8e4da }
+    ];
+    defs.forEach(function (d) {
+      var inner = carScene.clone(true);
+      inner.traverse(function (o) {
+        if (o.name && o.name.indexOf("_L1") >= 0) o.visible = false;
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true;
+          var allMats = Array.isArray(o.material) ? o.material : [o.material];
+          allMats.forEach(function (m) {
+            if (m && m.isMeshStandardMaterial) m.envMapIntensity = 1.5;
+          });
+          if (o.name === "body" || o.name === "body_L1") {
+            var mats = Array.isArray(o.material) ? o.material : [o.material];
+            o.material = mats.map(function (m) {
+              var c = m.clone();
+              if (c.name === "paint" && c.color) c.color.setHex(d.color);
+              return c;
+            });
+            if (!Array.isArray(o.material)) o.material = o.material[0];
+          }
+        }
+      });
+      var group = new THREE.Group();
+      group.add(inner);
+      group.position.set(d.x, 0, d.z);
+      group.rotation.y = d.heading;
+      scene.add(group);
+      var wheels = [];
+      ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"].forEach(function (wn) {
+        var w = inner.getObjectByName(wn);
+        if (w) wheels.push(w);
+      });
+      cars.push({
+        group: group, inner: inner, heading: d.heading, speed: 0,
+        wheels: wheels, steerWheel: inner.getObjectByName("steering_wheel"),
+        seat: inner.getObjectByName("driver_pelvis"), eye: inner.getObjectByName("driver_eye")
+      });
+    });
+  }
+
+  /* ---------- Gun pickup spot ---------- */
+  var gunPickup = null;
+  var GUN_POS = { x: -17.5, z: -6.5 };
+  function createGunPickup() {
+    gunPickup = new THREE.Group();
+    var gun = buildGunMesh(1.15);
+    gun.rotation.y = 0.7;
+    gun.position.y = 0.55;
+    gunPickup.add(gun);
+    var ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffb340, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    gunPickup.add(ring);
+    gunPickup.position.set(GUN_POS.x, WALK_Y, GUN_POS.z);
+    scene.add(gunPickup);
+  }
+  /* gun in player's hand + first-person viewmodel */
+  var handGun = null, viewGun = null, muzzleLight = null;
+  function createHandGun() {
+    handGun = buildGunMesh(1);
+    handGun.position.set(0.2, 1.32, 0.5);
+    handGun.visible = false;
+    player.group.add(handGun);
+    viewGun = buildGunMesh(0.9);
+    viewGun.position.set(0.24, -0.24, -0.55);
+    viewGun.rotation.y = Math.PI;
+    viewGun.visible = false;
+    camera.add(viewGun);
+    muzzleLight = new THREE.PointLight(0xffc266, 0, 9);
+    scene.add(muzzleLight);
+  }
+
+  /* ---------- HUD ---------- */
+  var questText = document.getElementById("quest-text");
+  var questStep = document.getElementById("quest-step");
+  var hpFill = document.getElementById("hp-fill");
+  var hpNum = document.getElementById("hp-num");
+  var moneyEl = document.getElementById("money");
+  var starsEl = document.getElementById("stars");
+  var ammoEl = document.getElementById("ammo");
+  function updateHud() {
+    hpFill.style.width = clamp(G.hp, 0, 100) + "%";
+    hpFill.style.background = G.hp > 45 ? "#7fd08c" : (G.hp > 22 ? "#ffb340" : "#e85d5d");
+    hpNum.textContent = Math.ceil(clamp(G.hp, 0, 100));
+    moneyEl.textContent = "$" + G.money;
+    var s = "";
+    for (var i = 0; i < 5; i++) s += i < G.stars ? "★" : "<span class='off'>★</span>";
+    starsEl.innerHTML = s;
+    ammoEl.textContent = G.hasGun ? ("槍彈 " + G.ammo + "/6") : "";
+    document.getElementById("aim-btn").classList.toggle("show", G.hasGun && !G.driving);
+    document.getElementById("fire-btn").classList.toggle("show", G.hasGun && !G.driving);
+  }
+
+  /* ---------- Quests ---------- */
+  var QUESTS = [
+    { text: "去同陳太傾偈，睇下佢有咩需要幫手", step: "第 1 單投訴 · 找少十蚊", target: "granny" },
+    { text: "去大旺菜檔問大旺，係咪找少咗十蚊俾陳太", step: "第 1 單投訴 · 找少十蚊", target: "keung" },
+    { text: "大旺唔認數！打低佢，或者再同佢傾下講道理", step: "第 1 單投訴 · 找少十蚊", target: "keung" },
+    { text: "返去覆陳太，將十蚊俾返佢", step: "第 1 單投訴 · 找少十蚊", target: "granny" },
+    { text: "去茶餐廳搵阿輝，睇下有咩投訴", step: "第 2 單投訴 · 食嘢走數", target: "ahfai" },
+    { text: "搵阿標追返茶餐廳八十蚊——傾或者打", step: "第 2 單投訴 · 食嘢走數", target: "abiu" },
+    { text: "返去茶餐廳，將八十蚊交俾阿輝", step: "第 2 單投訴 · 食嘢走數", target: "ahfai" },
+    { text: "去搵阿芬，睇下佢有咩投訴", step: "第 3 單投訴 · 醉漢鬧事", target: "afan" },
+    { text: "去勸醉漢阿九返屋企——傾或者打", step: "第 3 單投訴 · 醉漢鬧事", target: "agau" },
+    { text: "返去覆阿芬，話佢知搞掂咗", step: "第 3 單投訴 · 醉漢鬧事", target: "afan" },
+    { text: "三單投訴搞掂晒，條街安樂晒！自由行街啦", step: "全部完成", target: null }
+  ];
+  function setStage(s) {
+    G.stage = s;
+    questText.textContent = QUESTS[s].text;
+    questStep.textContent = QUESTS[s].step;
+    updateHud();
+  }
+  function questReward(amount, msg) {
+    G.money += amount;
+    sfx.cash();
+    showSubtitle(msg + "（+$" + amount + "）", 3.4);
+    updateHud();
+  }
+
+  /* ---------- Dialogue ---------- */
+  var dlg = document.getElementById("dialogue");
+  var dlgName = document.getElementById("dlg-name");
+  var dlgText = document.getElementById("dlg-text");
+  var dlgNext = document.getElementById("dlg-next");
+  var dialogue = null; // {lines, idx, npc, onEnd}
+
+  function startDialogue(npc, script) {
+    dialogue = { lines: script.lines, idx: 0, npc: npc, onEnd: script.onEnd };
+    dlg.classList.add("show");
+    subtitleEl.classList.remove("show");
+    var p = player.group.position;
+    npc.heading = Math.atan2(p.x - npc.group.position.x, p.z - npc.group.position.z);
+    npc.group.rotation.y = npc.heading;
+    heading = Math.atan2(npc.group.position.x - p.x, npc.group.position.z - p.z);
+    player.group.rotation.y = heading;
+    if (npc.state !== "down") npc.char.setLoco(npc.idleClip);
+    showLine();
+  }
+  function showLine() {
+    var line = dialogue.lines[dialogue.idx];
+    dlgName.textContent = line.who;
+    dlgText.textContent = line.text;
+    dlgNext.textContent = dialogue.idx >= dialogue.lines.length - 1 ? "講完" : "下一句";
+    if (line.voice) playRecording(line.voice);
+    else speak(line.text, line.pitch, line.rate);
+  }
+  function advanceDialogue() {
+    if (!dialogue) return;
+    dialogue.idx++;
+    if (dialogue.idx < dialogue.lines.length) { showLine(); return; }
+    var finished = dialogue;
+    dialogue = null;
+    dlg.classList.remove("show");
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (finished.onEnd) finished.onEnd();
+  }
+  dlgNext.addEventListener("click", function (e) { e.stopPropagation(); advanceDialogue(); });
+  dlg.addEventListener("click", advanceDialogue);
+
+  function L(who, text, pitch, voice) {
+    return { who: who, text: text, pitch: pitch, voice: voice };
+  }
+  /* returns {lines,onEnd} for talking to a quest NPC at the current stage */
+  function getScript(npc) {
+    var st = G.stage;
+    var id = npc.id;
+    if (id === "granny") {
+      if (st === 0) return { lines: [
+        L("陳太", "堅爺，唔該你幫下我啦。我啱啱喺大旺菜檔買餸，大旺找錢嗰陣，好似找少咗十蚊。", 1.3, "apo_01"),
+        L("陳太", "我眼花花，唔敢肯定。你可唔可以幫我去問下佢？", 1.3, "apo_02"),
+        L("堅爺", "好呀婆婆，你喺度等我，我去幫你問下。", 0.9, "kinye_01")
+      ], onEnd: function () { setStage(1); } };
+      if (st === 3) return { lines: [
+        L("堅爺", "婆婆，大旺認咗計錯數，呢度十蚊俾返你，佢叫我同你講聲對唔住。", 0.9, "kinye_02"),
+        L("陳太", "哎呀，唔該晒你呀堅爺！大旺都係老實人，計錯數啫。", 1.3, "apo_03"),
+        L("陳太", "街坊之間，有商有量就最好啦。呢度少少心意，你飲杯茶啦。", 1.3, "apo_04")
+      ], onEnd: function () { setStage(4); questReward(50, "陳太俾咗茶錢你"); sfx.quest(); } };
+      if (st === 1 || st === 2) return { lines: [L("陳太", "唔該你呀堅爺，個菜檔就係前面，行前少少就到。", 1.3, "apo_05")] };
+      return { lines: [L("陳太", "今日啲菜好新鮮呀，今晚煲個湯先。堅爺你都買啲啦。", 1.3, "apo_06")] };
+    }
+    if (id === "keung") {
+      if (st === 1) return { lines: [
+        L("堅爺", "旺哥，婆婆話你找少咗十蚊俾佢，你睇下係咪計錯咗？", 0.9, "kinye_03"),
+        L("大旺", "咩話？找少你十蚊？冇咁嘅事！我做生意一向老老實實！", 0.8, "wong-refuse")
+      ], onEnd: function () {
+        setStage(2);
+        npc.hostile = true;
+        npc.state = "stand";
+        showSubtitle("大旺唔認數！撳 J 出拳打低佢，或者再同佢傾下講道理。", 4);
+      } };
+      if (st === 2) return { lines: [
+        L("堅爺", "旺哥，唔好咁勞氣。十蚊啫，你開返個錢箱數下，計錯咗咪俾返婆婆囉。", 0.9, "kinye_04"),
+        L("大旺", "……等我數下先。哎呀，真係我計錯。呢度十蚊，唔該你俾返婆婆，同佢講聲對唔住。", 0.8, "wong_01"),
+        L("堅爺", "咁咪好囉，有商有量。", 0.9, "kinye_05")
+      ], onEnd: function () {
+        npc.hostile = false; npc.state = "return"; setStage(3);
+        showSubtitle("講掂咗！拎返十蚊去俾陳太。", 3.4);
+      } };
+      if (st === 0) return { lines: [L("大旺", "堅爺，想買啲咩菜呀？今日啲菜心好靚，慢慢揀啦。", 0.8, "wong_02")] };
+      return { lines: [L("大旺", "堅爺，得閒嚟買餸，我俾多兩條蔥你。", 0.8, "wong_03")] };
+    }
+    if (id === "ahfai") {
+      if (st === 4) return { lines: [
+        L("阿輝", "堅爺！你嚟得啱喇。頭先有個客食完嘢唔俾錢就走，爭我八十蚊呀！", 0.95, "fai_01"),
+        L("阿輝", "佢叫阿標，仲喺條街度行嚟行去。你幫我追返佢啦，唔該晒！", 0.95, "fai_02"),
+        L("堅爺", "得，我去搵佢傾下。", 0.9, "kinye_06")
+      ], onEnd: function () { setStage(5); } };
+      if (st === 6) return { lines: [
+        L("堅爺", "輝哥，八十蚊追返喇，俾返你。", 0.9, "kinye_07"),
+        L("阿輝", "唔該晒堅爺！呢度係你嘅茶錢，飲杯凍檸茶啦。", 0.95, "fai_03")
+      ], onEnd: function () { setStage(7); questReward(80, "阿輝俾咗茶錢你"); sfx.quest(); } };
+      if (st === 5) return { lines: [L("阿輝", "阿標仲喺條街度，堅爺你幫我追返佢啦。", 0.95, "fai_04")] };
+      return { lines: [L("阿輝", "堅爺，入嚟飲杯奶茶啦，今日啲蛋撻啱啱出爐。", 0.95, "fai_05")] };
+    }
+    if (id === "abiu") {
+      if (st === 5 && npc.talked === 0) return { lines: [
+        L("堅爺", "標哥，茶餐廳阿輝話你爭佢八十蚊未俾。", 0.9, "kinye_08"),
+        L("阿標", "咩八十蚊呀？我唔知你講咩！唔好阻住我行街！", 0.75, "biu_01")
+      ], onEnd: function () {
+        npc.talked = 1; npc.hostile = true; npc.state = "stand";
+        showSubtitle("阿標唔認數！打低佢，或者再同佢傾下。", 4);
+      } };
+      if (st === 5) return { lines: [
+        L("堅爺", "標哥，八十蚊唔係大數，俾返人哋，唔好搞到差人嚟啦。", 0.9, "kinye_09"),
+        L("阿標", "……好啦好啦，俾返你啦，唔好報警呀。", 0.75, "biu_02")
+      ], onEnd: function () {
+        npc.hostile = false; npc.state = "patrol"; setStage(6);
+        showSubtitle("追返八十蚊！拎返去茶餐廳俾阿輝。", 3.4);
+      } };
+      return { lines: [L("阿標", "堅爺，今日天氣唔錯呀，行下街先。", 0.75, "biu_03")] };
+    }
+    if (id === "afan") {
+      if (st === 7) return { lines: [
+        L("阿芬", "堅爺，嗰邊有個醉漢阿九，喺度大聲鬧人，嚇親啲街坊呀。", 1.2, "fan_01"),
+        L("阿芬", "你去勸下佢啦，唔該晒。", 1.2, "fan_02"),
+        L("堅爺", "好，我去睇下。", 0.9, "kinye_10")
+      ], onEnd: function () { setStage(8); } };
+      if (st === 9) return { lines: [
+        L("堅爺", "芬姐，搞掂喇，阿九返屋企休息喇。", 0.9, "kinye_11"),
+        L("阿芬", "唔該晒堅爺！有你喺度，條街安樂好多。呢度少少心意。", 1.2, "fan_03")
+      ], onEnd: function () {
+        setStage(10); questReward(60, "阿芬俾咗茶錢你"); sfx.quest();
+        document.getElementById("done-text").textContent =
+          "三單投訴全部搞掂，堅爺袋咗 $" + G.money + " 茶錢。條街仲可以自由行、揸車、搵人傾偈。";
+        document.getElementById("done-banner").classList.add("show");
+      } };
+      if (st === 8) return { lines: [L("阿芬", "阿九仲喺嗰邊鬧緊人，堅爺你小心啲呀。", 1.2, "fan_04")] };
+      return { lines: [L("阿芬", "堅爺，今日買餸呀？啲魚好新鮮喎。", 1.2, "fan_05")] };
+    }
+    if (id === "agau") {
+      if (st === 8 && npc.talked === 0) return { lines: [
+        L("堅爺", "九哥，飲醉咗就返屋企休息啦，唔好喺度鬧人。", 0.9, "kinye_12"),
+        L("阿九", "你邊位呀？唔好理我！我鍾意鬧就鬧！", 0.7, "gau_01")
+      ], onEnd: function () {
+        npc.talked = 1; npc.hostile = true; npc.state = "stand";
+        showSubtitle("阿九唔聽勸！打低佢，或者再勸下佢。", 4);
+      } };
+      if (st === 8) return { lines: [
+        L("堅爺", "九哥，街坊都驚咗你喇。返去瞓一覺，聽日先講啦，好唔好？", 0.9, "kinye_13"),
+        L("阿九", "……好啦，我返屋企瞓覺。唔好意思呀，堅爺。", 0.7, "gau_02")
+      ], onEnd: function () {
+        npc.hostile = false; npc.state = "leave"; setStage(9);
+        showSubtitle("勸掂阿九返屋企喇！返去覆阿芬。", 3.4);
+      } };
+      return { lines: [L("阿九", "堅爺……我冇醉，我好清醒……嗝。", 0.7, "gau_03")] };
+    }
+    return { lines: [L(npc.name, "堅爺，你好呀。", npc.pitch)] };
+  }
+
+  /* ---------- Crime / wanted ---------- */
+  function addCrime(stars, why) {
+    var before = G.stars;
+    G.stars = clamp(G.stars + stars, 0, 5);
+    G.lastCrimeAt = now;
+    if (G.stars > before) {
+      showSubtitle("通緝升到 " + G.stars + " 星" + (why ? "（" + why + "）" : "") + "！差人嚟緊！", 3);
+      npcs.forEach(function (n) {
+        if (n.kind === "police" && n.state !== "down") n.state = "chase";
+      });
+      if (now - G.policeShoutAt > 9) {
+        G.policeShoutAt = now;
+        setTimeout(function () {
+          if (G.stars > 0) sayLine("差人", "企喺度！唔好郁！差人！", { voice: "police-chase", dur: 3 });
+        }, 700);
+      }
+    }
+    updateHud();
+  }
+
+  /* ---------- Damage ---------- */
+  var pendingHits = []; // {at, fn}
+  var hurtFlash = document.getElementById("hurt-flash");
+  var shakeUntil = 0;
+
+  function damagePlayer(dmg) {
+    if (G.over || dialogue) return;
+    G.hp -= dmg;
+    G.lastHurtAt = now;
+    hurtFlash.style.opacity = "1";
+    setTimeout(function () { hurtFlash.style.opacity = "0"; }, 140);
+    shakeUntil = now + 0.22;
+    sfx.hit();
+    if (Math.random() < 0.4) speak("哎呀！", 0.85, 1.15);
+    updateHud();
+    if (G.hp <= 0) busted();
+  }
+  function busted() {
+    G.over = true;
+    G.hp = 0;
+    updateHud();
+    player.playOnce("Death", 1.15);
+    if (G.driving) exitCar(true);
+    var lost = Math.min(G.money, 30);
+    G.money -= lost;
+    document.getElementById("busted-text").textContent =
+      "堅爺俾人打到暈低，醒返已經喺街口。通緝取消" + (lost ? "，唔見咗 $" + lost : "") + "。";
+    setTimeout(function () {
+      document.getElementById("busted-banner").classList.add("show");
+    }, 900);
+  }
+  function respawn() {
+    document.getElementById("busted-banner").classList.remove("show");
+    G.over = false;
+    G.hp = 100;
+    G.stars = 0;
+    G.hasGun = false; G.ammo = 0; G.aiming = false;
+    if (handGun) handGun.visible = false;
+    if (gunPickup) gunPickup.visible = true;
+    player.group.position.set(-9.5, WALK_Y, 5.7);
+    heading = Math.PI / 2;
+    player.group.rotation.y = heading;
+    player.forceLoco("idle_standing");
+    npcs.forEach(function (n) {
+      n.hostile = false;
+      if (n.kind === "police" && n.state === "chase") n.state = "patrol";
+      if ((n.kind === "ped" || n.kind === "quest") && (n.state === "fight" || n.state === "flee")) {
+        n.state = n.kind === "ped" ? "patrol" : (n.id === "keung" ? "return" : "idle");
+      }
+    });
+    camYaw = Math.PI / 2;
+    updateHud();
+  }
+
+  function npcDown(npc, byPlayer) {
+    npc.state = "down";
+    npc.hostile = false;
+    npc.downUntil = now + 9;
+    npc.char.playOnce("Death", 1.1);
+    if (npc.kind === "police") {
+      npc.looted = false;
+      if (byPlayer) addCrime(1, "打低差人");
+      showSubtitle("差人倒地！行近撳 E 搜身。", 3.4);
+    }
+    /* quest resolution by fight */
+    if (byPlayer) {
+      if (npc.id === "keung" && G.stage === 2) {
+        setStage(3);
+        setTimeout(function () {
+          sayLine("大旺", "好啦好啦…十蚊畀返你，唔好再打啦！我認衰啦！", { voice: "wong-down", dur: 4.2 });
+          setTimeout(function () { speak("下次找錢小心啲。拎返十蚊去俾陳太。", 0.9); }, 2600);
+        }, 450);
+      } else if (npc.id === "abiu" && G.stage === 5) {
+        setStage(6);
+        setTimeout(function () {
+          sayLine("阿標", "好啦好啦，八十蚊俾返你，唔好再打啦！", { pitch: 0.75, dur: 3.6 });
+        }, 450);
+      } else if (npc.id === "agau" && G.stage === 8) {
+        setStage(9);
+        setTimeout(function () {
+          sayLine("阿九", "哎呀……我知錯啦，我返屋企瞓覺……", { pitch: 0.7, dur: 3.6 });
+        }, 450);
+      }
+    }
+  }
+
+  function damageNpc(npc, dmg, source) {
+    if (npc.state === "down" || G.over) return;
+    npc.hp -= dmg;
+    var p = player.group.position, q = npc.group.position;
+    var dx = q.x - p.x, dz = q.z - p.z;
+    var d = Math.hypot(dx, dz) || 1;
+    q.x += dx / d * 0.35; q.z += dz / d * 0.35;
+    collide(q, 0.34, true);
+    npc.heading = Math.atan2(p.x - q.x, p.z - q.z);
+    npc.group.rotation.y = npc.heading;
+    if (source === "gun") sfx.hit(); else if (source === "kick") sfx.kick(); else sfx.hit();
+
+    if (npc.hp <= 0) {
+      npc.hp = 0;
+      if (npc.kind === "police") addCrime(source === "gun" ? 2 : 1, "襲警");
+      else if (!(npc.quest && ((npc.id === "keung" && G.stage === 2) ||
+                                 (npc.id === "abiu" && G.stage === 5) ||
+                                 (npc.id === "agau" && G.stage === 8)))) {
+        addCrime(1, "打人");
+      }
+      npcDown(npc, true);
+      return;
+    }
+    npc.char.playOnce("Hit Reaction", 1.5);
+    if (npc.kind === "police") {
+      addCrime(source === "gun" ? 2 : 1, "襲警");
+      npc.state = "chase";
+      return;
+    }
+    var questFight = npc.quest && ((npc.id === "keung" && G.stage === 2) ||
+                                   (npc.id === "abiu" && G.stage === 5) ||
+                                   (npc.id === "agau" && G.stage === 8));
+    if (!questFight) addCrime(1, "打人");
+    if (npc.sex === "f") {
+      if (now - npc.shoutAt > 2.5) {
+        npc.shoutAt = now;
+        var pc = pickPanic();
+        sayLine(npc.name, pc.text, { voice: pc.id, dur: 3 });
+      }
+      npc.state = "flee";
+      npc.calmAt = now + 7;
+    } else {
+      if (npc.kind === "ped" && npc.state !== "fight") {
+        sayLine("男路人", "你嘈撚夠未啊？屌你老母臭閪！", { pitch: 0.7, rate: 1.05, dur: 3.2 });
+      }
+      npc.hostile = true;
+      npc.state = "fight";
+    }
+  }
+
+  /* ---------- Player attacks ---------- */
+  function playerAttack(kind) {
+    if (!G.started || G.over || dialogue || G.driving) return;
+    if (kind === "punch" && now < G.punchCdUntil) return;
+    if (kind === "kick" && now < G.kickCdUntil) return;
+    if (kind === "punch") { G.punchCdUntil = now + 0.45; player.playOnce("Punch", 1.9); }
+    else { G.kickCdUntil = now + 0.72; player.playOnce("Kick", 1.7); }
+    sfx.whoosh();
+    var p = player.group.position;
+    var range = kind === "kick" ? 2.5 : 2.25;
+    var dmg = kind === "kick" ? 18 : 12;
+    var best = null, bestD = range;
+    npcs.forEach(function (n) {
+      if (n.state === "down") return;
+      var d = dist2d(p, n.group.position);
+      if (d > range) return;
+      var ang = Math.atan2(n.group.position.x - p.x, n.group.position.z - p.z);
+      if (Math.abs(angleDiff(ang, heading)) > 1.25 && d > 0.9) return;
+      if (d < bestD) { bestD = d; best = n; }
+    });
+    if (best) {
+      heading = Math.atan2(best.group.position.x - p.x, best.group.position.z - p.z);
+      player.group.rotation.y = heading;
+      damageNpc(best, dmg, kind);
+    }
+  }
+
+  function fireGun() {
+    if (!G.started || G.over || dialogue || G.driving || !G.hasGun) return;
+    if (now < G.fireCdUntil) return;
+    if (G.ammo <= 0) {
+      G.fireCdUntil = now + 0.3;
+      sfx.dry();
+      showSubtitle("冇子彈喇！搜身或者搵過把槍啦。", 2.6);
+      return;
+    }
+    G.fireCdUntil = now + 0.38;
+    G.ammo--;
+    sfx.gun();
+    shakeUntil = now + 0.12;
+    var p = player.group.position;
+    var dir;
+    if (G.aiming || G.firstPerson) {
+      dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+    } else {
+      dir = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    }
+    var origin = new THREE.Vector3(p.x, p.y + 1.45, p.z);
+    var best = null, bestScore = 0.11, bestDist = 45;
+    npcs.forEach(function (n) {
+      if (n.state === "down") return;
+      var to = new THREE.Vector3(n.group.position.x - origin.x,
+        (n.group.position.y + 1.15) - origin.y, n.group.position.z - origin.z);
+      var d = to.length();
+      if (d > 45) return;
+      var ang = dir.angleTo(to.clone().normalize());
+      var score = ang + d * 0.0006;
+      if (ang < 0.11 && score < bestScore + bestDist * 0.0006) {
+        if (!best || score < bestScore) { best = n; bestScore = score; bestDist = d; }
+      }
+    });
+    var end;
+    if (best) {
+      end = new THREE.Vector3(best.group.position.x, best.group.position.y + 1.15, best.group.position.z);
+    } else {
+      end = origin.clone().add(dir.clone().multiplyScalar(38));
+      end.y = Math.max(0.15, end.y);
+    }
+    /* tracer */
+    var tg = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(p.x + Math.sin(heading) * 0.7, p.y + 1.38, p.z + Math.cos(heading) * 0.7), end
+    ]);
+    var tracer = new THREE.Line(tg, new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.95 }));
+    scene.add(tracer);
+    setTimeout(function () { scene.remove(tracer); tg.dispose(); tracer.material.dispose(); }, 70);
+    muzzleLight.position.set(p.x + Math.sin(heading) * 0.9, p.y + 1.45, p.z + Math.cos(heading) * 0.9);
+    muzzleLight.intensity = 14;
+    setTimeout(function () { muzzleLight.intensity = 0; }, 60);
+    if (best) damageNpc(best, 40, "gun");
+    else showSubtitle("砰！開咗一槍，差人聽到槍聲！", 2.2);
+    if (!best) addCrime(1, "開槍");
+    updateHud();
+  }
+
+  function pickupGun(fromLoot) {
+    G.hasGun = true;
+    G.ammo = 6;
+    if (handGun) handGun.visible = true;
+    if (gunPickup) gunPickup.visible = false;
+    sfx.pickup();
+    showSubtitle(fromLoot ? "搜身搜到把槍！彈匣 6 發，右鍵瞄準、F 開槍。"
+                          : "執到把槍！彈匣 6 發，右鍵瞄準、F 開槍。", 3.6);
+    speak("執到把槍，小心啲用。", 0.9);
+    updateHud();
+  }
+
+  /* ---------- Interact ---------- */
+  var contextBtn = document.getElementById("context-btn");
+  var interact = null; // {type:'talk'|'car'|'exit'|'loot'|'gun', npc?, car?, label}
+  function computeInteract() {
+    interact = null;
+    if (!G.started || G.over || dialogue || !player) return;
+    var p = player.group.position;
+    if (G.driving) {
+      interact = { type: "exit", label: "落車" };
+      return;
+    }
+    var best = null, bestD = 3.6;
+    npcs.forEach(function (n) {
+      var d = dist2d(p, n.group.position);
+      if (n.kind === "police" && n.state === "down" && !n.looted && d < 2.6 && d < bestD) {
+        best = { type: "loot", npc: n, label: "搜身" }; bestD = d;
+      } else if (n.quest && n.state !== "down" && n.state !== "flee" && d < 3.4 && d < bestD) {
+        best = { type: "talk", npc: n, label: "同" + n.name + "傾偈" }; bestD = d;
+      }
+    });
+    cars.forEach(function (car) {
+      var d = dist2d(p, car.group.position);
+      if (d < 3.4 && d < bestD) { best = { type: "car", car: car, label: "上車" }; bestD = d; }
+    });
+    if (!G.hasGun && gunPickup && gunPickup.visible) {
+      var gd = Math.hypot(p.x - GUN_POS.x, p.z - GUN_POS.z);
+      if (gd < 2.6 && gd < bestD) best = { type: "gun", label: "執槍" };
+    }
+    interact = best;
+  }
+  function doInteract() {
+    if (!interact) return;
+    var it = interact;
+    if (it.type === "talk") {
+      it.npc.hostile = false;
+      if (it.npc.state === "fight" || it.npc.state === "stand") it.npc.state = "stand";
+      startDialogue(it.npc, getScript(it.npc));
+    } else if (it.type === "car") enterCar(it.car);
+    else if (it.type === "exit") exitCar(false);
+    else if (it.type === "loot") lootPolice(it.npc);
+    else if (it.type === "gun") pickupGun(false);
+  }
+  function lootPolice(npc) {
+    npc.looted = true;
+    if (!G.hasGun && Math.random() < 0.55) {
+      pickupGun(true);
+    } else if (G.hasGun && G.ammo < 6 && Math.random() < 0.5) {
+      G.ammo = 6;
+      sfx.pickup();
+      showSubtitle("搜身搜到子彈，彈匣補滿 6 發！", 3);
+      updateHud();
+    } else {
+      var amount = 20 + Math.floor(Math.random() * 41);
+      G.money += amount;
+      sfx.cash();
+      showSubtitle("搜身搜到 $" + amount + "！", 3);
+      updateHud();
+    }
+  }
+  contextBtn.addEventListener("click", doInteract);
+
+  function enterCar(car) {
+    G.driving = car;
+    G.aiming = false;
+    if (handGun) handGun.visible = false;
+    player.forceLoco("drive_car");
+    playerPlate.visible = false;
+    ensureAudio(); startEngine();
+    showSubtitle("上咗車！WASD／搖桿揸車，E 落車。", 3);
+    updateHud();
+  }
+  function exitCar(forced) {
+    var car = G.driving;
+    if (!car) return;
+    G.driving = null;
+    stopEngine();
+    car.speed = 0;
+    var side = car.heading + Math.PI / 2;
+    var p = player.group.position;
+    p.x = car.group.position.x + Math.sin(side) * 2.1;
+    p.z = car.group.position.z + Math.cos(side) * 2.1;
+    p.y = groundY(p.z);
+    heading = car.heading;
+    player.group.rotation.y = heading;
+    player.forceLoco("idle_standing");
+    playerPlate.visible = !G.firstPerson;
+    if (handGun) handGun.visible = G.hasGun;
+    collide(p, 0.34, false);
+    updateHud();
+  }
+
+  /* ---------- Landscape (原版 v20.2: CSS rotate + 渲染尺寸調換) ---------- */
+  var wcLandscape = false;
+  var landscapeBtn = document.getElementById("landscape-btn");
+  function isCssLandscape() {
+    return document.documentElement.classList.contains("wc-landscape");
+  }
+  function applyViewportSize() {
+    var w = wcLandscape ? window.innerHeight : window.innerWidth;
+    var h = wcLandscape ? window.innerWidth : window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+  function setLandscape(on) {
+    wcLandscape = on !== undefined ? !!on : !wcLandscape;
+    document.documentElement.classList.toggle("wc-landscape", wcLandscape);
+    landscapeBtn.textContent = wcLandscape ? "🔄 直屏" : "🔄 橫屏";
+    applyViewportSize();
+    return wcLandscape;
+  }
+  window.__wanchaiLandscape = setLandscape; // 同原版一樣嘅 hook 名
+  landscapeBtn.addEventListener("click", function () {
+    /* 先試真橫屏鎖定 (全屏嗰陣得), 唔得就 CSS 旋轉頂上 */
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        var p = screen.orientation.lock("landscape");
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) { /* CSS fallback below */ }
+    setLandscape();
+  });
+  window.addEventListener("orientationchange", function () {
+    setTimeout(applyViewportSize, 350);
+  });
+
+  /* 橫屏輸入映射 (原版 touch.js v20.2, 實機驗證過):
+     橫屏嗰陣 body 轉咗 90° CW, body 內座標 (0,0) 喺螢幕右上角,
+     body +x 沿螢幕 +y (向下)、body +y 沿螢幕 -x (向左),
+     但 touch 事件嘅 clientX/clientY 係未旋轉嘅螢幕座標.
+     stickVector: 螢幕拖曳 -> {x: 右, y: 前}; lookDelta: 螢幕拖曳 -> (dYaw, dPitch) */
+  function stickVector(dx, dy, landscape, R) {
+    var d = Math.hypot(dx, dy) || 1;
+    var m = Math.min(1, d / (R || 51));
+    var ux = dx / d, uy = dy / d;
+    return landscape ? { x: uy * m, y: ux * m } : { x: ux * m, y: -uy * m };
+  }
+  function lookDelta(dx, dy, landscape) {
+    return landscape ? { dYaw: dy, dPitch: -dx } : { dYaw: dx, dPitch: dy };
+  }
+
+  /* ---------- Input ---------- */
+  var keys = {};
+  var stepTimer = 0, stepDir = { x: 0, z: 0 };
+  function keyVector(k) {
+    if (k === "w" || k === "arrowup") return { x: 0, z: -1 };
+    if (k === "s" || k === "arrowdown") return { x: 0, z: 1 };
+    if (k === "a" || k === "arrowleft") return { x: -1, z: 0 };
+    if (k === "d" || k === "arrowright") return { x: 1, z: 0 };
+    return null;
+  }
+  window.addEventListener("keydown", function (e) {
+    var k = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) >= 0) e.preventDefault();
+    if (!keys[k]) {
+      var d = keyVector(k);
+      if (d) { stepDir = d; stepTimer = 0.42; }
+    }
+    keys[k] = true;
+    if (!G.started) return;
+    if (k === "e") {
+      if (dialogue) advanceDialogue();
+      else doInteract();
+    }
+    if (k === " ") {
+      if (dialogue) advanceDialogue();
+      else tryJump();
+    }
+    if (k === "j") playerAttack("punch");
+    if (k === "k") playerAttack("kick");
+    if (k === "f") fireGun();
+    if (k === "v") toggleView();
+    if (k === "c") toggleAim();
+    if (k === "m") soundBtn.click();
+    if (k === "h" && G.driving) sfx.horn();
+  });
+  window.addEventListener("keyup", function (e) { keys[e.key.toLowerCase()] = false; });
+  function keyboardVector() {
+    var x = 0, z = 0;
+    if (keys["w"] || keys["arrowup"]) z -= 1;
+    if (keys["s"] || keys["arrowdown"]) z += 1;
+    if (keys["a"] || keys["arrowleft"]) x -= 1;
+    if (keys["d"] || keys["arrowright"]) x += 1;
+    if (x === 0 && z === 0 && stepTimer > 0) { x = stepDir.x; z = stepDir.z; }
+    var len = Math.hypot(x, z);
+    if (len > 0) { x /= len; z /= len; }
+    return { x: x, z: z, mag: len > 0 ? 1 : 0 };
+  }
+
+  /* Joystick */
+  var joyBase = document.getElementById("joy-base");
+  var joyKnob = document.getElementById("joy-knob");
+  var joy = { active: false, id: null, x: 0, z: 0, mag: 0 };
+  function joyMove(e) {
+    var r = joyBase.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var dx = e.clientX - cx, dy = e.clientY - cy;
+    var max = r.width / 2 - 8;
+    var len = Math.hypot(dx, dy);
+    if (len > max) { dx = dx / len * max; dy = dy / len * max; len = max; }
+    var ls = isCssLandscape();
+    var sv = stickVector(dx, dy, ls, max);
+    /* knob follows the finger: in landscape, a screen offset (dx, dy)
+       is a body offset (dy, -dx) */
+    var kx = ls ? dy : dx, ky = ls ? -dx : dy;
+    joyKnob.style.transform = "translate(calc(-50% + " + kx + "px), calc(-50% + " + ky + "px))";
+    joy.x = sv.x; joy.z = -sv.y; // GH: joy.x = 右, joy.z = 下 (前 = -joy.z)
+    joy.mag = Math.min(1, len / max);
+    if (joy.mag < 0.14) { joy.x = 0; joy.z = 0; joy.mag = 0; }
+  }
+  joyBase.addEventListener("pointerdown", function (e) {
+    joy.active = true; joy.id = e.pointerId;
+    joyBase.setPointerCapture(e.pointerId);
+    joyMove(e); e.preventDefault();
+  });
+  joyBase.addEventListener("pointermove", function (e) {
+    if (joy.active && e.pointerId === joy.id) joyMove(e);
+  });
+  function joyEnd(e) {
+    if (e.pointerId !== joy.id) return;
+    joy.active = false; joy.x = 0; joy.z = 0; joy.mag = 0;
+    joyKnob.style.transform = "translate(-50%,-50%)";
+  }
+  joyBase.addEventListener("pointerup", joyEnd);
+  joyBase.addEventListener("pointercancel", joyEnd);
+
+  var runToggle = false;
+  var runBtn = document.getElementById("run-btn");
+  runBtn.addEventListener("click", function () {
+    runToggle = !runToggle;
+    runBtn.textContent = runToggle ? "跑：開" : "跑：關";
+    runBtn.classList.toggle("on", runToggle);
+  });
+  document.getElementById("punch-btn").addEventListener("click", function () { playerAttack("punch"); });
+  document.getElementById("kick-btn").addEventListener("click", function () { playerAttack("kick"); });
+  document.getElementById("jump-btn").addEventListener("click", function () { tryJump(); });
+  document.getElementById("fire-btn").addEventListener("click", function () { fireGun(); });
+
+  var aimBtn = document.getElementById("aim-btn");
+  function toggleAim() {
+    if (!G.hasGun || G.driving) return;
+    G.aiming = !G.aiming;
+    aimBtn.classList.toggle("on", G.aiming);
+  }
+  aimBtn.addEventListener("click", toggleAim);
+
+  var viewBtn = document.getElementById("view-btn");
+  function toggleView() {
+    G.firstPerson = !G.firstPerson;
+    viewBtn.textContent = G.firstPerson ? "視角：第一身" : "視角：第三身";
+    if (playerPlate) playerPlate.visible = !G.firstPerson && !G.driving;
+    showSubtitle(G.firstPerson ? "第一身視角" : "第三身視角", 1.6);
+  }
+  viewBtn.addEventListener("click", toggleView);
+
+  /* Camera drag / wheel / right-mouse aim */
+  var camYaw = Math.PI / 2;
+  var camPitch = 0.38;      // third person orbit pitch
+  var fpPitch = 0;          // first person look pitch
+  var camDist = window.innerWidth < window.innerHeight ? 9.6 : 7.8;
+  var dragging = false, dragId = null, lastX = 0, lastY = 0, lastDragAt = -99;
+  var canvas = renderer.domElement;
+  canvas.addEventListener("pointerdown", function (e) {
+    if (e.button === 2) {
+      if (G.hasGun && !G.driving) { G.aiming = true; aimBtn.classList.add("on"); }
+      return;
+    }
+    dragging = true; dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!dragging || e.pointerId !== dragId) return;
+    var ld = lookDelta(e.clientX - lastX, e.clientY - lastY, isCssLandscape());
+    camYaw -= ld.dYaw * 0.005;
+    if (G.firstPerson) {
+      fpPitch = clamp(fpPitch - ld.dPitch * 0.004, -0.95, 0.95);
+    } else {
+      camPitch = clamp(camPitch + ld.dPitch * 0.004, 0.1, 1.05);
+    }
+    lastX = e.clientX; lastY = e.clientY;
+    lastDragAt = now;
+  });
+  function dragEnd(e) { if (e.pointerId === dragId) dragging = false; }
+  canvas.addEventListener("pointerup", function (e) {
+    dragEnd(e);
+    if (e.button === 2) { G.aiming = false; aimBtn.classList.remove("on"); }
+  });
+  canvas.addEventListener("pointercancel", dragEnd);
+  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  canvas.addEventListener("wheel", function (e) {
+    camDist = clamp(camDist + e.deltaY * 0.01, 5, 13);
+  }, { passive: true });
+
+  /* ---------- NPC AI ---------- */
+  function moveNpcToward(npc, target, speed, dt, run) {
+    var q = npc.group.position;
+    var t = steerTarget(q, target);
+    var dx = t.x - q.x, dz = t.z - q.z;
+    var d = Math.hypot(dx, dz);
+    if (d < 0.12) return true;
+    var step = Math.min(d, speed * dt);
+    q.x += dx / d * step;
+    q.z += dz / d * step;
+    var targetHeading = Math.atan2(dx, dz);
+    npc.heading = angleLerp(npc.heading, targetHeading, Math.min(1, dt * 8));
+    npc.group.rotation.y = npc.heading;
+    collide(q, 0.34, true);
+    q.y = groundY(q.z);
+    npc.char.setLoco(run ? npc.runClip : npc.walkClip, run ? 1.15 : clamp(speed / 1.35, 0.7, 1.3));
+    return dist2d(q, target) < 0.5;
+  }
+  function npcIdle(npc) {
+    npc.char.setLoco(npc.idleClip);
+  }
+  function npcAttackPlayer(npc, dmg, cooldown) {
+    if (now < npc.atkCdUntil || dialogue || G.over) return;
+    var d = dist2d(player.group.position, npc.group.position);
+    if (d > 2.0) return;
+    npc.atkCdUntil = now + cooldown;
+    npc.char.playOnce(Math.random() < 0.75 ? "Punch" : "Kick", 1.8);
+    sfx.whoosh();
+    pendingHits.push({ at: now + 0.32, fn: function () {
+      if (npc.state === "down" || dialogue) return;
+      var dd = dist2d(player.group.position, npc.group.position);
+      if (dd < 2.4 && !G.driving) damagePlayer(dmg);
+      else if (dd < 2.6 && G.driving && Math.abs(G.driving.speed) < 2) damagePlayer(dmg);
+    } });
+  }
+
+  function updateNpc(npc, dt) {
+    var q = npc.group.position;
+    var p = player.group.position;
+    var dPlayer = dist2d(p, q);
+
+    if (npc.state === "down") {
+      if (now >= npc.downUntil) {
+        npc.hp = Math.max(npc.hp, npc.maxHp * 0.55);
+        npc.char.forceLoco(npc.idleClip);
+        if (npc.kind === "police") {
+          npc.state = G.stars > 0 ? "chase" : "patrol";
+          npc.looted = false;
+        } else if (npc.kind === "ped") npc.state = "patrol";
+        else if (npc.id === "keung") npc.state = "return";
+        else if (npc.id === "abiu") npc.state = "patrol";
+        else npc.state = "return";
+      }
+      return;
+    }
+
+    /* pedestrian reactions (MiniMax voices):
+       (a) player actively bumps into a ped -> random curse for that sex;
+       (b) player standing still in the ped's way -> ped detours around,
+           and may say "柒頭咪阻住曬啦" (or nothing). */
+    if (npc.kind === "ped" && !G.driving) {
+      if (npc.state === "patrol" && dPlayer < 0.95 && playerSpeed > 1.0 && now - npc.curseAt > 6) {
+        npc.curseAt = now;
+        var cc = pickCurse(npc.sex);
+        sayLine(npc.name, cc.text, { voice: cc.id, dur: 2.8 });
+      }
+      if (npc.state === "patrol" && playerSpeed < 0.5 && dPlayer < 1.7 && now - npc.blockedAt > 8) {
+        var ahead = (npc.dir > 0 ? (p.x - q.x) : (q.x - p.x)) > 0.2;
+        if (ahead) {
+          npc.blockedAt = now;
+          var side = (p.z >= q.z) ? -1.3 : 1.3;
+          npc.detour = { z: clamp(npc.lane + side, -7.6, 7.6), until: now + 2.5 };
+          if (Math.random() < 0.5) {
+            var bb = pickBlocked(npc.sex);
+            sayLine(npc.name, bb.text, { voice: bb.id, dur: 2.4 });
+          }
+        }
+      }
+    }
+
+    switch (npc.state) {
+      case "stall":
+        npc.heading = angleLerp(npc.heading, Math.PI, Math.min(1, dt * 4));
+        npc.group.rotation.y = npc.heading;
+        npcIdle(npc);
+        break;
+      case "idle":
+        npcIdle(npc);
+        break;
+      case "stand": /* hostile but waiting: face player, fight idle */
+        if (dPlayer < 9) {
+          npc.heading = angleLerp(npc.heading, Math.atan2(p.x - q.x, p.z - q.z), Math.min(1, dt * 6));
+          npc.group.rotation.y = npc.heading;
+          npc.char.setLoco("Fight Idle");
+        } else npcIdle(npc);
+        if (npc.hostile && dPlayer < 2.1) npcAttackPlayer(npc, 8, 1.5);
+        break;
+      case "patrol": {
+        var tx = npc.dir > 0 ? 20.5 : -20.5;
+        var tz = npc.lane;
+        if (npc.detour && now < npc.detour.until) tz = npc.detour.z;
+        else npc.detour = null;
+        var arrived = moveNpcToward(npc, { x: tx, z: tz }, npc.speed, dt, false);
+        if (arrived || Math.abs(q.x) > 20.2) {
+          npc.dir *= -1;
+          npc.lane = npc.lane > 0 ? -5.35 : 5.35;
+          if (npc.id === "abiu") npc.lane = 5.35;
+        }
+        break;
+      }
+      case "flee": {
+        var away = { x: q.x + (q.x - p.x) * 2, z: npc.lane || (q.z > 0 ? 5.35 : -5.35) };
+        away.x = clamp(away.x, -20.5, 20.5);
+        moveNpcToward(npc, away, 3.6, dt, true);
+        if (npc.sex === "f" && now - npc.shoutAt > 3.5 && dPlayer < 12) {
+          npc.shoutAt = now;
+          var pc2 = pickPanic();
+          sayLine(npc.name, pc2.text, { voice: pc2.id, dur: 2.8 });
+        }
+        if (now > npc.calmAt && dPlayer > 9) {
+          npc.state = npc.kind === "ped" ? "patrol" : "return";
+          npc.hp = Math.max(npc.hp, npc.maxHp * 0.6);
+        }
+        break;
+      }
+      case "fight": {
+        if (dPlayer > 1.7) moveNpcToward(npc, p, 2.7, dt, true);
+        else {
+          npc.heading = angleLerp(npc.heading, Math.atan2(p.x - q.x, p.z - q.z), Math.min(1, dt * 10));
+          npc.group.rotation.y = npc.heading;
+          npc.char.setLoco("Fight Idle");
+        }
+        if (npc.kind === "ped" && now - npc.shoutAt > 5 && dPlayer < 6) {
+          npc.shoutAt = now;
+          sayLine("男路人", "嚟呀！我同你死過！屌你老母！", { voice: "ped-male-fight", dur: 3 });
+        }
+        npcAttackPlayer(npc, npc.kind === "ped" ? 6 : 9, 1.45);
+        if (dPlayer > 16) { npc.hostile = false; npc.state = npc.kind === "ped" ? "patrol" : "return"; }
+        break;
+      }
+      case "chase": { /* police */
+        if (G.stars <= 0) { npc.state = "patrol"; break; }
+        var target = G.driving ? G.driving.group.position : p;
+        var dT = dist2d(target, q);
+        if (dT > 1.8) moveNpcToward(npc, target, 4.6, dt, true);
+        else {
+          npc.heading = angleLerp(npc.heading, Math.atan2(target.x - q.x, target.z - q.z), Math.min(1, dt * 10));
+          npc.group.rotation.y = npc.heading;
+          npc.char.setLoco("Fight Idle");
+        }
+        npcAttackPlayer(npc, 9, 1.25);
+        break;
+      }
+      case "return": {
+        var home = npc.id === "keung" ? { x: STALL_X, z: STALL_Z + 1.45 } : npc.home;
+        if (moveNpcToward(npc, home, 1.7, dt, false)) {
+          npc.state = npc.id === "keung" ? "stall" : "idle";
+          npc.heading = npc.homeHeading;
+          npc.group.rotation.y = npc.heading;
+          npc.hp = Math.max(npc.hp, npc.maxHp * 0.7);
+        }
+        break;
+      }
+      case "leave": {
+        if (moveNpcToward(npc, { x: 20.5, z: 5.35 }, 1.5, dt, false)) npc.state = "idle";
+        break;
+      }
+    }
+
+    /* separation from other NPCs */
+    for (var i = 0; i < npcs.length; i++) {
+      var other = npcs[i];
+      if (other === npc || other.state === "down") continue;
+      var dx = q.x - other.group.position.x, dz = q.z - other.group.position.z;
+      var d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < 0.75) {
+        q.x += dx / d * (0.75 - d) * 0.5;
+        q.z += dz / d * (0.75 - d) * 0.5;
+      }
+    }
+    q.y = groundY(q.z);
+  }
+
+  /* ---------- Player movement ---------- */
+  var playerSpeed = 0; // m/s, read by ped reactions (bump = moving, blocked = still)
+  function updatePlayer(dt) {
+    var pos = player.group.position;
+    if (G.driving) { playerSpeed = 0; return; }
+    var speed = 0;
+    if (G.started && !dialogue && !G.over) {
+      var kv = keyboardVector();
+      var ix = kv.x, iz = kv.z, mag = kv.mag;
+      if (joy.mag > 0) { ix = joy.x; iz = joy.z; mag = joy.mag; }
+      if (mag > 0.01) {
+        var running = keys["shift"] || runToggle || joy.mag > 0.88;
+        if (G.aiming) running = false;
+        speed = (running ? 6.0 : 3.3) * Math.max(mag, 0.55);
+        if (G.aiming) speed *= 0.55;
+        var sinY = Math.sin(camYaw), cosY = Math.cos(camYaw);
+        var fx = sinY, fz = cosY;
+        var rx = -cosY, rz = sinY;
+        var wx = fx * -iz + rx * ix;
+        var wz = fz * -iz + rz * ix;
+        var wl = Math.hypot(wx, wz) || 1;
+        wx /= wl; wz /= wl;
+        pos.x += wx * speed * dt;
+        pos.z += wz * speed * dt;
+        if (G.aiming || G.firstPerson) {
+          heading = camYaw;
+        } else {
+          heading = angleLerp(heading, Math.atan2(wx, wz), Math.min(1, dt * 12));
+        }
+        player.group.rotation.y = heading;
+      } else if (G.aiming || G.firstPerson) {
+        heading = camYaw;
+        player.group.rotation.y = heading;
+      }
+    }
+    collide(pos, 0.34, false);
+    /* jump: ballistic offset above the followed ground; landing dip spring */
+    if (airY > 0 || airVy !== 0) {
+      airVy -= 9.8 * dt;
+      airY += airVy * dt;
+      if (airY > peakAirY) peakAirY = airY;
+      if (airY <= 0) {
+        airY = 0;
+        if (airVy < -1.5) { jumpDip = 0.14; jumpDipV = 0; }
+        airVy = 0;
+      }
+    }
+    if (jumpDip !== 0 || jumpDipV !== 0) {
+      jumpDipV += (-120 * jumpDip - 12 * jumpDipV) * dt;
+      jumpDip += jumpDipV * dt;
+      if (Math.abs(jumpDip) < 0.001 && Math.abs(jumpDipV) < 0.01) { jumpDip = 0; jumpDipV = 0; }
+    }
+    pos.y = groundY(pos.z) + airY - jumpDip;
+    playerSpeed = speed;
+    if (now >= player.busyUntil) {
+      if (speed > 4.2) player.setLoco("run_slow", 1.25);
+      else if (speed > 0.2) player.setLoco("walk_casual_m", clamp(speed / 3.0, 0.75, 1.35));
+      else player.setLoco(G.aiming ? "Fight Idle" : "idle_standing");
+    }
+    /* HP regen */
+    if (!G.over && G.hp > 0 && G.hp < 100 && now - G.lastHurtAt > 6) {
+      G.hp = Math.min(100, G.hp + dt * 2.2);
+      updateHud();
+    }
+  }
+
+  /* ---------- Driving ---------- */
+  function updateDriving(dt) {
+    var car = G.driving;
+    if (!car) return;
+    var throttle = 0, steer = 0;
+    if (keys["w"] || keys["arrowup"]) throttle += 1;
+    if (keys["s"] || keys["arrowdown"]) throttle -= 1;
+    if (keys["a"] || keys["arrowleft"]) steer += 1;
+    if (keys["d"] || keys["arrowright"]) steer -= 1;
+    if (joy.mag > 0.05) {
+      throttle = -joy.z;
+      steer = -joy.x;
+    }
+    if (stepTimer > 0 && throttle === 0 && steer === 0) {
+      throttle = -stepDir.z;
+      steer = -stepDir.x;
+    }
+    var accel = throttle > 0 ? 9.5 : (throttle < 0 ? (car.speed > 0.5 ? -16 : -6) : 0);
+    car.speed += accel * dt * Math.abs(throttle || 0);
+    if (throttle === 0) car.speed -= car.speed * Math.min(1, dt * 1.1);
+    if (keys["shift"]) car.speed -= car.speed * Math.min(1, dt * 3.2); /* handbrake */
+    car.speed = clamp(car.speed, -6.5, 16);
+    if (Math.abs(car.speed) < 0.04 && throttle === 0) car.speed = 0;
+    var turnRate = steer * clamp(Math.abs(car.speed) / 7, 0, 1) * 1.55 * (car.speed < 0 ? -1 : 1);
+    car.heading += turnRate * dt;
+    var gp = car.group.position;
+    gp.x += Math.sin(car.heading) * car.speed * dt;
+    gp.z += Math.cos(car.heading) * car.speed * dt;
+    /* bounds + static colliders */
+    var hitWall = false;
+    if (gp.x < -20.6 || gp.x > 20.6 || gp.z < -7.4 || gp.z > 7.4) hitWall = true;
+    gp.x = clamp(gp.x, -20.6, 20.6);
+    gp.z = clamp(gp.z, -7.4, 7.4);
+    var before = { x: gp.x, z: gp.z };
+    collide(gp, 1.35, true);
+    if (Math.hypot(gp.x - before.x, gp.z - before.z) > 0.02) hitWall = true;
+    /* other cars */
+    cars.forEach(function (other) {
+      if (other === car) return;
+      var dx = gp.x - other.group.position.x, dz = gp.z - other.group.position.z;
+      var d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < 3.1) {
+        gp.x = other.group.position.x + dx / d * 3.1;
+        gp.z = other.group.position.z + dz / d * 3.1;
+        hitWall = true;
+      }
+    });
+    if (hitWall && Math.abs(car.speed) > 2.5) {
+      sfx.crash();
+      shakeUntil = now + 0.25;
+      car.speed *= 0.25;
+    } else if (hitWall) {
+      car.speed *= 0.5;
+    }
+    car.group.rotation.y = car.heading;
+    car.wheels.forEach(function (w) { w.rotation.x += car.speed * dt / 0.34; });
+    if (car.steerWheel) car.steerWheel.rotation.z = steer * 1.6;
+    if (engineOsc) engineOsc.frequency.value = 52 + Math.abs(car.speed) * 7;
+
+    /* seat the player */
+    var seatPos = new THREE.Vector3();
+    if (car.seat) car.seat.getWorldPosition(seatPos);
+    else seatPos.set(gp.x, 0.66, gp.z);
+    player.group.position.set(seatPos.x, seatPos.y - 0.52, seatPos.z);
+    heading = car.heading;
+    player.group.rotation.y = heading;
+    player.setLoco("drive_car");
+
+    /* run over NPCs */
+    if (Math.abs(car.speed) > 3) {
+      npcs.forEach(function (n) {
+        if (n.state === "down") return;
+        if (dist2d(gp, n.group.position) < 1.7) {
+          var wasPolice = n.kind === "police";
+          damageNpc(n, 55, "car");
+          if (wasPolice) addCrime(1, "撞差人");
+          car.speed *= 0.72;
+          shakeUntil = now + 0.2;
+        }
+      });
+    }
+  }
+
+  /* ---------- Aim pose (both arms forward) ---------- */
+  var _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
+  var _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+  function aimBone(bone, child, dirWorld) {
+    if (!bone || !child) return;
+    bone.updateWorldMatrix(true, false);
+    child.updateWorldMatrix(true, false);
+    _v1.setFromMatrixPosition(bone.matrixWorld);
+    _v2.setFromMatrixPosition(child.matrixWorld);
+    _v2.sub(_v1).normalize();
+    _q1.setFromUnitVectors(_v2, dirWorld);
+    bone.getWorldQuaternion(_q2);
+    _q1.multiply(_q2);
+    var pq = new THREE.Quaternion();
+    bone.parent.getWorldQuaternion(pq);
+    bone.quaternion.copy(pq.invert().multiply(_q1));
+    bone.updateWorldMatrix(false, true);
+  }
+  function applyAimPose() {
+    if (!G.aiming || G.driving || !player) return;
+    var fwd = new THREE.Vector3(Math.sin(heading), -0.04, Math.cos(heading)).normalize();
+    var right = new THREE.Vector3(-Math.cos(heading), 0, Math.sin(heading));
+    var b = player.bones;
+    aimBone(b.mixamorigRightArm, b.mixamorigRightForeArm, fwd);
+    aimBone(b.mixamorigRightForeArm, b.mixamorigRightHand, fwd);
+    var leftDir = fwd.clone().add(right.clone().multiplyScalar(0.22)).normalize();
+    aimBone(b.mixamorigLeftArm, b.mixamorigLeftForeArm, leftDir);
+    aimBone(b.mixamorigLeftForeArm, b.mixamorigLeftHand, fwd);
+    if (handGun) handGun.position.set(0.14, 1.38, 0.62);
+  }
+
+  /* ---------- Camera ---------- */
+  var crosshair = document.getElementById("crosshair");
+  function updateCamera(dt) {
+    var focus = G.driving ? G.driving.group.position : player.group.position;
+    var shake = now < shakeUntil && !reducedMotion ? 0.05 : 0;
+    var sx = shake ? (Math.random() - 0.5) * shake : 0;
+    var sy = shake ? (Math.random() - 0.5) * shake : 0;
+    if (G.driving && Math.abs(G.driving.speed) > 1.5 && now - lastDragAt > 2.5 && !G.firstPerson) {
+      camYaw = angleLerp(camYaw, G.driving.heading, Math.min(1, dt * 2.2));
+    }
+    if (G.firstPerson) {
+      var eyeY, eyePos;
+      if (G.driving && G.driving.eye) {
+        eyePos = new THREE.Vector3();
+        G.driving.eye.getWorldPosition(eyePos);
+        camYaw = G.driving.heading;
+      } else {
+        var p = player.group.position;
+        eyePos = new THREE.Vector3(
+          p.x + Math.sin(camYaw) * 0.22, p.y + 1.6, p.z + Math.cos(camYaw) * 0.22);
+      }
+      camera.position.set(eyePos.x + sx, eyePos.y + sy, eyePos.z);
+      var look = new THREE.Vector3(
+        eyePos.x + Math.sin(camYaw) * Math.cos(fpPitch),
+        eyePos.y + Math.sin(fpPitch),
+        eyePos.z + Math.cos(camYaw) * Math.cos(fpPitch));
+      camera.lookAt(look);
+    } else {
+      var dist = G.driving ? 9.5 : (G.aiming ? 4.4 : camDist);
+      var cx = focus.x - Math.sin(camYaw) * Math.cos(camPitch) * dist;
+      var cz = focus.z - Math.cos(camYaw) * Math.cos(camPitch) * dist;
+      var cy = focus.y + 1.7 + Math.sin(camPitch) * dist;
+      camera.position.set(cx + sx, Math.max(cy, 1.1) + sy, cz);
+      camera.lookAt(focus.x, focus.y + (G.driving ? 1.0 : 1.45), focus.z);
+    }
+    crosshair.classList.toggle("show", G.hasGun && !G.driving && (G.aiming || G.firstPerson));
+    if (viewGun) viewGun.visible = G.firstPerson && G.hasGun && !G.driving;
+    if (handGun) handGun.visible = G.hasGun && !G.driving && !G.firstPerson;
+    if (handGun && !G.aiming) handGun.position.set(0.34, 0.95, 0.18);
+  }
+
+  /* ---------- Minimap ---------- */
+  var mapCtx = document.getElementById("minimap").getContext("2d");
+  function drawMinimap(t) {
+    var W = 236, H = 148;
+    function mx(x) { return (x + 23) / 46 * W; }
+    function mz(z) { return (10 - z) / 20 * H; }
+    mapCtx.fillStyle = "#5d7a52"; mapCtx.fillRect(0, 0, W, H);
+    mapCtx.fillStyle = "#9aa0a3";
+    mapCtx.fillRect(0, mz(8.6), W, mz(4) - mz(8.6));
+    mapCtx.fillRect(0, mz(-4), W, mz(-8.6) - mz(-4));
+    mapCtx.fillStyle = "#3c4147"; mapCtx.fillRect(0, mz(4), W, mz(-4) - mz(4));
+    mapCtx.strokeStyle = "#f5d76e"; mapCtx.setLineDash([6, 5]); mapCtx.lineWidth = 2;
+    mapCtx.beginPath(); mapCtx.moveTo(0, mz(0)); mapCtx.lineTo(W, mz(0)); mapCtx.stroke();
+    mapCtx.setLineDash([]);
+    mapCtx.fillStyle = "#8a6f55";
+    mapCtx.fillRect(0, 0, W, mz(8.6));
+    mapCtx.fillRect(0, mz(-8.6), W, H - mz(-8.6));
+    mapCtx.fillStyle = "#2e7d5b";
+    mapCtx.fillRect(mx(STALL_X - 2.4), mz(STALL_Z + 1),
+      mx(STALL_X + 2.4) - mx(STALL_X - 2.4), mz(STALL_Z - 1) - mz(STALL_Z + 1));
+    function dot(x, z, color, r) {
+      mapCtx.fillStyle = color;
+      mapCtx.beginPath(); mapCtx.arc(mx(x), mz(z), r, 0, Math.PI * 2); mapCtx.fill();
+      mapCtx.lineWidth = 1.6; mapCtx.strokeStyle = "#fff"; mapCtx.stroke();
+    }
+    cars.forEach(function (car) {
+      mapCtx.save();
+      mapCtx.translate(mx(car.group.position.x), mz(car.group.position.z));
+      mapCtx.rotate(-car.heading + Math.PI / 2);
+      mapCtx.fillStyle = car === G.driving ? "#ffb340" : "#cfd6dc";
+      mapCtx.fillRect(-7, -3.5, 14, 7);
+      mapCtx.restore();
+    });
+    var targetId = QUESTS[G.stage].target;
+    npcs.forEach(function (n) {
+      if (n.id === targetId) {
+        mapCtx.strokeStyle = "#ffb340"; mapCtx.lineWidth = 3;
+        mapCtx.beginPath();
+        mapCtx.arc(mx(n.group.position.x), mz(n.group.position.z),
+          10 + Math.sin(t * 4) * 2.5, 0, Math.PI * 2);
+        mapCtx.stroke();
+      }
+    });
+    npcs.forEach(function (n) {
+      if (n.kind === "police") dot(n.group.position.x, n.group.position.z, "#3b6ec2", 5);
+      else if (n.quest) dot(n.group.position.x, n.group.position.z, "#ffb340", 4.5);
+      else dot(n.group.position.x, n.group.position.z, "rgba(255,255,255,0.75)", 3);
+    });
+    if (!G.hasGun && gunPickup && gunPickup.visible) {
+      dot(GUN_POS.x, GUN_POS.z, "#e85d75", 4);
+    }
+    var pp = G.driving ? G.driving.group.position : player.group.position;
+    var ph = G.driving ? G.driving.heading : heading;
+    mapCtx.strokeStyle = "#fff"; mapCtx.lineWidth = 3;
+    mapCtx.beginPath();
+    mapCtx.moveTo(mx(pp.x), mz(pp.z));
+    mapCtx.lineTo(mx(pp.x + Math.sin(ph) * 1.7), mz(pp.z + Math.cos(ph) * 1.7));
+    mapCtx.stroke();
+    dot(pp.x, pp.z, "#1f7a8c", 6.5);
+  }
+
+  /* ---------- Main loop ---------- */
+  var clock = new THREE.Clock();
+  var mapTimer = 0;
+  var frameCount = 0;
+  var mixerAcc = 0;
+  function frame() {
+    requestAnimationFrame(frame);
+    frameCount++;
+    try {
+      var dt = Math.min(clock.getDelta(), lowPerf ? 0.5 : 0.05);
+      now = clock.elapsedTime;
+      if (lowPerf && !assetsReady && frameCount % 3 !== 0) return;
+
+      if (assetsReady) {
+        if (G.started && !G.over) {
+          /* substep logic so game time tracks real time on slow renderers */
+          var steps = lowPerf ? Math.min(10, Math.max(1, Math.ceil(dt / 0.05))) : 1;
+          var sdt = dt / steps;
+          for (var si = 0; si < steps; si++) {
+            updateDriving(sdt);
+            updatePlayer(sdt);
+            npcs.forEach(function (n) { updateNpc(n, sdt); });
+          }
+        }
+        if (stepTimer > 0) stepTimer -= dt;
+        /* pending NPC hits */
+        for (var i = pendingHits.length - 1; i >= 0; i--) {
+          if (now >= pendingHits[i].at) {
+            var fn = pendingHits[i].fn;
+            pendingHits.splice(i, 1);
+            fn();
+          }
+        }
+        /* wanted decay */
+        if (G.stars > 0 && now - G.lastCrimeAt > 24) {
+          G.stars--;
+          G.lastCrimeAt = now - 12; /* next star decays sooner */
+          if (G.stars === 0) {
+            showSubtitle("差人收隊，通緝取消。", 3);
+            npcs.forEach(function (n) {
+              if (n.kind === "police" && n.state === "chase") n.state = "patrol";
+            });
+          } else {
+            showSubtitle("通緝降到 " + G.stars + " 星，匿多陣啦。", 2.6);
+          }
+          updateHud();
+        }
+        /* render gate: logic runs every frame, drawing every 3rd on
+           software rasterisers */
+        if (lowPerf && frameCount % 3 !== 0) { mixerAcc += dt; return; }
+        var mdt = dt + mixerAcc;
+        mixerAcc = 0;
+        /* mixers (far NPCs update at half rate on low-end renderers) */
+        if (player) player.mixer.update(mdt);
+        npcs.forEach(function (n, idx) {
+          var far = dist2d(player.group.position, n.group.position) > 17;
+          if (lowPerf && far && (frameCount + idx) % 2 === 0) return;
+          n.char.mixer.update(lowPerf && far ? mdt * 2 : mdt);
+        });
+        applyAimPose();
+
+        /* interact prompt */
+        computeInteract();
+        if (interact && !dialogue) {
+          contextBtn.textContent = interact.label;
+          contextBtn.classList.add("show");
+        } else {
+          contextBtn.classList.remove("show");
+        }
+        document.getElementById("punch-btn").style.display = G.driving ? "none" : "";
+        document.getElementById("kick-btn").style.display = G.driving ? "none" : "";
+        document.getElementById("jump-btn").style.display = G.driving ? "none" : "";
+
+        /* nameplate visibility / fade (avoid overlap clutter) */
+        var pp = player.group.position;
+        var targetId = QUESTS[G.stage].target;
+        npcs.forEach(function (n) {
+          var d = dist2d(pp, n.group.position);
+          var maxD = n.quest || n.kind === "police" ? 21 : 10.5;
+          var vis = d < maxD || n.id === targetId;
+          n.plate.visible = vis && n.state !== "down";
+          if (vis) n.plate.material.opacity = clamp(1.25 - d / maxD, 0.25, 1);
+        });
+        if (playerPlate) playerPlate.visible = !G.firstPerson && !G.driving;
+
+        /* quest marker */
+        if (targetId && npcById[targetId]) {
+          var tn = npcById[targetId];
+          mark.visible = true;
+          mark.position.set(tn.group.position.x,
+            tn.group.position.y + tn.char.height + 0.95 +
+              (reducedMotion ? 0 : Math.sin(now * 3) * 0.12),
+            tn.group.position.z);
+        } else mark.visible = false;
+
+        /* gun pickup spin */
+        if (gunPickup && gunPickup.visible && !reducedMotion) {
+          gunPickup.children[0].rotation.y += dt * 1.6;
+          gunPickup.children[0].position.y = 0.55 + Math.sin(now * 2.4) * 0.08;
+        }
+        updateCamera(dt);
+        /* hero light rides above the player so nearby people stay lit */
+        if (player) heroLight.position.set(player.group.position.x, player.group.position.y + 3.4, player.group.position.z + 1.2);
+      }
+
+      if (!reducedMotion) {
+        clouds.forEach(function (c) {
+          c.position.x += dt * 0.55;
+          if (c.position.x > 60) c.position.x = -60;
+        });
+      }
+      if (now > subtitleUntil) subtitleEl.classList.remove("show");
+
+      mapTimer -= dt;
+      if (mapTimer <= 0 && assetsReady) { drawMinimap(now); mapTimer = 0.08; }
+
+      renderer.render(scene, camera);
+    } catch (err) {
+      showErr(err.message || String(err));
+    }
+  }
+
+  /* ---------- Reset / banners ---------- */
+  function resetGame() {
+    document.getElementById("done-banner").classList.remove("show");
+    if (G.driving) exitCar(true);
+    G.money = 0; G.hp = 100; G.stars = 0; G.over = false;
+    G.hasGun = false; G.ammo = 0; G.aiming = false;
+    aimBtn.classList.remove("on");
+    if (gunPickup) gunPickup.visible = true;
+    player.group.position.set(-9.5, WALK_Y, 5.7);
+    heading = Math.PI / 2;
+    player.group.rotation.y = heading;
+    player.forceLoco("idle_standing");
+    camYaw = Math.PI / 2;
+    var homes = {
+      granny: [-6.5, 5.2, "idle"], keung: [STALL_X, STALL_Z + 1.45, "stall"],
+      ahfai: [-13, -5.7, "idle"], abiu: [2, 5.35, "patrol"],
+      afan: [13, -5.7, "idle"], agau: [16.5, 6.3, "idle"]
+    };
+    npcs.forEach(function (n) {
+      n.hp = n.maxHp;
+      n.hostile = false; n.talked = 0; n.looted = false;
+      if (homes[n.id]) {
+        n.group.position.set(homes[n.id][0], groundY(homes[n.id][1]), homes[n.id][1]);
+        n.state = homes[n.id][2];
+      } else {
+        n.state = "patrol";
+      }
+      n.heading = n.homeHeading;
+      n.group.rotation.y = n.heading;
+      n.char.forceLoco(n.state === "patrol" ? n.walkClip : n.idleClip);
+    });
+    setStage(0);
+    updateHud();
+  }
+  document.getElementById("again-btn").addEventListener("click", resetGame);
+  document.getElementById("free-btn").addEventListener("click", function () {
+    document.getElementById("done-banner").classList.remove("show");
+  });
+  document.getElementById("respawn-btn").addEventListener("click", respawn);
+
+  /* ---------- Init ---------- */
+  var startBtn = document.getElementById("start-btn");
+  setStage(0);
+  updateHud();
+  /* placeholder camera before assets load */
+  camera.position.set(-16, 4.5, 11);
+  camera.lookAt(0, 1.5, 0);
+  frame();
+
+  loadAssets(function (frac) {
+    startBtn.textContent = "載入模型中… " + Math.round(frac * 100) + "%";
+  }).then(function () {
+    createPeople();
+    createCars();
+    createGunPickup();
+    createHandGun();
+    if (lowPerf) {
+      /* cheaper Lambert shading for software rasterisers */
+      var converted = {};
+      function convertMat(m) {
+        if (!m || !m.isMeshStandardMaterial) return m;
+        if (!converted[m.uuid]) {
+          converted[m.uuid] = new THREE.MeshLambertMaterial({
+            map: m.map || null, color: m.color, transparent: m.transparent,
+            opacity: m.opacity, side: m.side, alphaTest: m.alphaTest,
+            emissive: m.emissive || 0x000000, emissiveMap: m.emissiveMap || null
+          });
+        }
+        return converted[m.uuid];
+      }
+      scene.traverse(function (o) {
+        if (!o.isMesh || !o.material) return;
+        o.material = Array.isArray(o.material) ? o.material.map(convertMat) : convertMat(o.material);
+      });
+    }
+    assetsReady = true;
+    startBtn.disabled = false;
+    startBtn.textContent = "開始";
+    updateHud();
+    drawMinimap(0);
+  }).catch(function (err) {
+    startBtn.textContent = "載入失敗，撳嚟再試";
+    startBtn.disabled = false;
+    startBtn.onclick = function () { location.reload(); };
+    showErr("模型載入失敗：" + (err && err.message ? err.message : err));
+  });
+
+  startBtn.addEventListener("click", function () {
+    if (!assetsReady) return;
+    G.started = true;
+    document.getElementById("start-card").style.display = "none";
+    ensureAudio();
+    if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+    Object.keys(VOICE_FILES).forEach(function (k) {
+      if (!voiceCache[k]) { voiceCache[k] = new Audio(VOICE_FILES[k]); voiceCache[k].preload = "auto"; }
+    });
+    showSubtitle("堅爺，陳太喺前面等緊你，行過去同佢傾偈啦。", 4);
+  });
+
+  window.addEventListener("resize", applyViewportSize);
+
+  /* debug / verification hook */
+  window.__game = {
+    get stage() { return G.stage; },
+    get hp() { return G.hp; },
+    get stars() { return G.stars; },
+    get money() { return G.money; },
+    get ammo() { return G.ammo; },
+    get hasGun() { return G.hasGun; },
+    get driving() { return !!G.driving; },
+    get started() { return G.started; },
+    get ready() { return assetsReady; },
+    get pos() { return player ? { x: player.group.position.x, z: player.group.position.z } : null; },
+    get npcCount() { return npcs.length; },
+    get carCount() { return cars.length; },
+    get heading() { return heading; },
+    get camYaw() { return camYaw; },
+    get airY() { return airY; },
+    get peakAirY() { return peakAirY; },
+    get landscape() { return wcLandscape; },
+    get stick() { return { x: joy.x, z: joy.z, mag: joy.mag }; },
+    get voiceLog() { return voiceLog.slice(); },
+    /* verification helpers (same spirit as the getters above): teleport the
+       player and read NPC state, so probes can drive the quest/fight
+       without fragile cross-street walks */
+    tp: function (x, z) {
+      if (!player) return false;
+      player.group.position.set(x, groundY(z), z);
+      return true;
+    },
+    face: function (x, z) {
+      if (!player) return false;
+      var p = player.group.position;
+      heading = Math.atan2(x - p.x, z - p.z);
+      camYaw = heading;
+      player.group.rotation.y = heading;
+      return true;
+    },
+    npc: function (id) {
+      var n = npcById[id];
+      if (!n) return null;
+      return { hp: n.hp, maxHp: n.maxHp, state: n.state, hostile: n.hostile,
+               sex: n.sex, kind: n.kind,
+               x: n.group.position.x, z: n.group.position.z };
+    }
+  };
+})();
+</script>
+</body>
+</html>
